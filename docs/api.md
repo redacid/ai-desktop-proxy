@@ -16,8 +16,9 @@ Each request runs the subscription's own command-line tool once, headless, in an
 | `codex/…` | Codex CLI (`codex exec`) | ChatGPT Plus, Pro, Business… |
 | `gemini/…` | Gemini CLI (`gemini`) | Google account (Gemini Code Assist, Google AI plans) |
 
-The tools run without their own tools (no file edits, no shell commands), without MCP servers and without saving a
-session, so they only write a text answer. API keys in the app's environment (`ANTHROPIC_API_KEY`,
+The tools run without their own tools (no reading or editing files, no shell commands, no web or browser), without
+MCP servers, plugins or extensions, and without saving a session, so they only write a text answer and a prompt cannot
+make them read files from this computer. Codex also runs without your `config.toml`. API keys in the app's environment (`ANTHROPIC_API_KEY`,
 `OPENAI_API_KEY`, `GEMINI_API_KEY`…) are removed, so a request is never billed to an API key by accident. Claude
 Code also runs without your own settings, hooks and plugins (and its `apiKeyHelper`).
 

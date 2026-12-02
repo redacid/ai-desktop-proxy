@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { SubscriptionId } from '@shared/ipc'
-import { CliError, SUBSCRIPTION_IDS, type Answer, type ChatTurn } from './cli'
+import { CliError, MODEL_NAME, SUBSCRIPTION_IDS, type Answer, type ChatTurn } from './cli'
 
 /**
  * The local OpenAI-compatible API: GET /v1/models and POST /v1/chat/completions on 127.0.0.1, each
@@ -31,7 +31,8 @@ export const newKey = (): string => `adp-${randomBytes(24).toString('base64url')
 export function parseModel(model: string): { id: SubscriptionId; model: string } | null {
   const [head, ...rest] = model.split('/')
   const id = SUBSCRIPTION_IDS.find((s) => s === head)
-  return id ? { id, model: rest.join('/') } : null
+  const name = rest.join('/')
+  return id && (!name || MODEL_NAME.test(name)) ? { id, model: name } : null
 }
 
 type Part = { type?: string; text?: string }

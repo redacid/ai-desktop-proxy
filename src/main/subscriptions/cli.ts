@@ -81,9 +81,23 @@ export function transcript(messages: ChatTurn[]): { system: string; prompt: stri
   return { system, prompt: lines.join('\n\n') }
 }
 
+/** A model name a tool may get on its command line: never an option of its own. */
+export const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/
+
+/** Built-in tools of Gemini CLI, all turned off: the API only wants a text answer. */
+export const GEMINI_TOOLS = ['read_file', 'read_many_files', 'list_directory', 'glob', 'search_file_content', 'grep',
+  'run_shell_command', 'web_fetch', 'google_web_search', 'write_file', 'replace', 'edit', 'save_memory', 'write_todos']
+
+/**
+ * Codex features that give the model a tool (shell, images, apps, browsers); turned off so a prompt cannot
+ * make it read files from this computer and send them back in the answer.
+ */
+export const CODEX_DISABLED = ['shell_tool', 'unified_exec', 'view_image', 'apps', 'plugins', 'browser_use', 'computer_use', 'in_app_browser']
+
 /** The tool's arguments (without the program) and what it reads from stdin. */
 export function command(id: SubscriptionId, model: string, system: string, prompt: string): { args: string[]; stdin: string } {
-  const pick = model ? ['--model', model] : []
+  if (model && !MODEL_NAME.test(model)) throw new CliError(`${SUBSCRIPTIONS[id].name}: invalid model name ${JSON.stringify(model)}`)
+  const pick = model ? [`--model=${model}`] : []
   if (id === 'claude') {
     // --setting-sources project in an empty folder: none of the user's hooks, plugins or API key helper,
     // so the answer comes from the subscription alone and carries no instructions of theirs.
@@ -96,11 +110,13 @@ export function command(id: SubscriptionId, model: string, system: string, promp
   const stdin = system ? `${system}\n\n${prompt}` : prompt
   if (id === 'codex') {
     return {
-      args: ['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '-c', 'mcp_servers={}', ...pick, '-'],
+      // --ignore-user-config: none of the user's MCP servers, plugins, profiles or base URL.
+      args: ['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
+        ...CODEX_DISABLED.flatMap((f) => ['--disable', f]), '-c', 'mcp_servers={}', '-c', 'web_search="disabled"', ...pick, '-'],
       stdin
     }
   }
-  return { args: ['--output-format', 'json', '--approval-mode', 'plan', ...pick, '--prompt', ''], stdin }
+  return { args: ['--output-format', 'json', '--approval-mode', 'plan', '--extensions', 'none', ...pick, '--prompt', ''], stdin }
 }
 
 type Json = Record<string, unknown>
@@ -224,9 +240,16 @@ export async function ask(id: SubscriptionId, o: AskOptions): Promise<Answer> {
   const { args, stdin } = command(id, o.model, system, prompt)
   // An empty folder: the tool finds no project files or instructions of its own there.
   const cwd = await fs.mkdtemp(join(tmpdir(), 'ai-desktop-proxy-api-'))
+  let env = o.env
+  if (id === 'gemini') {
+    // System settings override the user's and the workspace's: no built-in tools, MCP servers or extensions.
+    const settings = join(cwd, 'gemini-system-settings.json')
+    await fs.writeFile(settings, JSON.stringify({ tools: { exclude: GEMINI_TOOLS }, mcpServers: {}, mcp: { allowed: [] } }))
+    env = { ...o.env, GEMINI_CLI_SYSTEM_SETTINGS_PATH: settings }
+  }
   try {
     const { code, stdout, stderr, streamed } = await new Promise<{ code: number; stdout: string; stderr: string; streamed: boolean }>((resolve, reject) => {
-      const child = spawn(o.program, args, { cwd, env: o.env, stdio: ['pipe', 'pipe', 'pipe'] })
+      const child = spawn(o.program, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
       let stdout = ''
       let stderr = ''
       let pending = ''

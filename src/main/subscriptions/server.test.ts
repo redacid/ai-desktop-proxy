@@ -24,6 +24,7 @@ describe('parseModel and readMessages', () => {
     expect(parseModel('codex/gpt-6.1-terra')).toEqual({ id: 'codex', model: 'gpt-6.1-terra' })
     expect(parseModel('gemini')).toEqual({ id: 'gemini', model: '' })
     expect(parseModel('gpt-4o')).toBeNull()
+    expect(parseModel('claude/--tools=Bash')).toBeNull()
   })
   it('accepts text parts and refuses tools and images', () => {
     expect(readMessages({ messages: [{ role: 'user', content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }] }] }))

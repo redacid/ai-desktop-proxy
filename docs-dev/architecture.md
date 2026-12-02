@@ -136,8 +136,12 @@ bearer key with a constant-time compare, because any local user can connect to t
 Each request spawns the subscription's CLI in a fresh temporary directory with the API keys of all three providers
 removed from its environment, so it answers from the subscription it is logged in with. Claude Code also gets
 `--setting-sources project`: the user's settings would otherwise add their hooks, plugins, proxy environment and
-`apiKeyHelper` (which turns a subscription request into an API-key one). Codex and Gemini keep their own system
-prompt, so ours is prepended to the request. A closed HTTP connection aborts the request and kills the tool.
+`apiKeyHelper` (which turns a subscription request into an API-key one). Codex gets `--ignore-user-config`, a
+read-only sandbox and `--disable` for every tool feature (`shell_tool`, `unified_exec`, `view_image`, apps, plugins,
+browsers); Gemini gets `--extensions none` and a temporary `GEMINI_CLI_SYSTEM_SETTINGS_PATH` file that excludes all
+its built-in tools and MCP servers. Without that, a prompt sent to the API could make the tool read local files and
+return them. Model names must match `MODEL_NAME` and go as one `--model=<name>` argument, so a caller cannot slip an
+option in. Codex and Gemini keep their own system prompt, so ours is prepended to the request. A closed HTTP connection aborts the request and kills the tool.
 
 "Your own login" leaves `CLAUDE_CONFIG_DIR`/`CODEX_HOME`/`GEMINI_CLI_HOME` alone; "the app's login" points them at
 `<userData>/subscriptions/<id>`. The app never logs the user's own tool login in or out, and writes Gemini's

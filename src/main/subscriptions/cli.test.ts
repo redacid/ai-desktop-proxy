@@ -28,16 +28,28 @@ describe('command', () => {
   it('runs Claude Code without tools, MCP servers, sessions or the user settings', () => {
     const { args, stdin } = command('claude', 'sonnet', 'sys', 'hello')
     expect(args).toEqual(['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--tools', '',
-      '--strict-mcp-config', '--no-session-persistence', '--setting-sources', 'project', '--model', 'sonnet', '--system-prompt', 'sys'])
+      '--strict-mcp-config', '--no-session-persistence', '--setting-sources', 'project', '--model=sonnet', '--system-prompt', 'sys'])
     expect(stdin).toBe('hello')
   })
-  it('runs Codex read-only and ephemeral, without MCP servers, the system prompt before the request', () => {
+  it('runs Codex read-only and ephemeral, without user config, tools or MCP servers, the system prompt before the request', () => {
     const { args, stdin } = command('codex', '', 'sys', 'hello')
-    expect(args).toEqual(['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '-c', 'mcp_servers={}', '-'])
+    expect(args.slice(0, 7)).toEqual(['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--sandbox'])
+    for (const feature of ['shell_tool', 'unified_exec', 'view_image']) expect(args.join(' ')).toContain(`--disable ${feature}`)
+    expect(args).toContain('mcp_servers={}')
+    expect(args[args.length - 1]).toBe('-')
     expect(stdin).toBe('sys\n\nhello')
   })
-  it('runs Gemini CLI in plan mode', () => {
-    expect(command('gemini', 'pro', '', 'hello').args).toEqual(['--output-format', 'json', '--approval-mode', 'plan', '--model', 'pro', '--prompt', ''])
+  it('runs Gemini CLI in plan mode without extensions', () => {
+    expect(command('gemini', 'pro', '', 'hello').args).toEqual(['--output-format', 'json', '--approval-mode', 'plan', '--extensions', 'none', '--model=pro', '--prompt', ''])
+  })
+  it('refuses a model name that could be read as an option', () => {
+    expect(() => command('claude', '--dangerously-skip-permissions', '', 'x')).toThrow('invalid model name')
+    expect(() => command('codex', 'gpt x', '', 'x')).toThrow('invalid model name')
+  })
+  it('gives Gemini CLI system settings that turn every tool off', async () => {
+    const program = await fakeTool(`const fs = require('fs'); const s = JSON.parse(fs.readFileSync(process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH, 'utf8'))
+      console.log(JSON.stringify({ response: s.tools.exclude.includes('run_shell_command') && s.tools.exclude.includes('read_file') ? 'locked' : 'open' }))`)
+    expect((await ask('gemini', { program, env: process.env, model: '', messages: [{ role: 'user', content: 'hi' }] })).text).toBe('locked')
   })
 })
 
