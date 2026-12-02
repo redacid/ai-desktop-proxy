@@ -31,7 +31,7 @@ import { run, runStreaming } from './proxy/exec'
 import { SubscriptionApi, validateApiSettings } from './subscriptions/api'
 import { SUBSCRIPTIONS } from './subscriptions/cli'
 import { Subscriptions } from './subscriptions/logins'
-import { isPortListening } from './proxy-env'
+import { buildProxyEnv, isPortListening } from './proxy-env'
 import { normalizeUrl, validateSettings } from './settings'
 import { clientsStatus, compressorStatus, proxyStatus, StatusMonitor } from './status'
 import { LEGACY_AUTOSTART, LEGACY_HEADROOM_UNIT, LEGACY_PROXY_UNIT, LEGACY_SLUG, migrateUserData } from './rename'
@@ -78,6 +78,13 @@ const subscriptionApi = new SubscriptionApi({
   save: (api) => store.update({ api }),
   subscriptions,
   version: app.getVersion(),
+  // Through our proxy only while our service holds the port the tool would use (and, for the HTTPS proxy, its CA
+  // exists): otherwise the request goes direct, as it would with the proxy off.
+  route: async (id) => {
+    const { proxyPort, codexPort, caFile } = store.settings
+    const ok = id === 'codex' ? await proxy.ownsPort(codexPort) : existsSync(caFile) && (await proxy.ownsPort(proxyPort))
+    return ok ? buildProxyEnv(proxyPort, caFile, codexPort) : null
+  },
   portOwner: async (port) => {
     const owner = await portOwner(port, run)
     return owner ? `${owner.name} (pid ${owner.pid})` : null

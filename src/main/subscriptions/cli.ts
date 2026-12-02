@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SubscriptionId } from '@shared/ipc'
+import type { ProxyEnv } from '../proxy-env'
 
 /**
  * Runs a subscription's own command-line tool headless (Claude Code, Codex CLI, Gemini CLI), one
@@ -95,7 +96,7 @@ export const GEMINI_TOOLS = ['read_file', 'read_many_files', 'list_directory', '
 export const CODEX_DISABLED = ['shell_tool', 'unified_exec', 'view_image', 'apps', 'plugins', 'browser_use', 'computer_use', 'in_app_browser']
 
 /** The tool's arguments (without the program) and what it reads from stdin. */
-export function command(id: SubscriptionId, model: string, system: string, prompt: string): { args: string[]; stdin: string } {
+export function command(id: SubscriptionId, model: string, system: string, prompt: string, proxy: ProxyEnv | null = null): { args: string[]; stdin: string } {
   if (model && !MODEL_NAME.test(model)) throw new CliError(`${SUBSCRIPTIONS[id].name}: invalid model name ${JSON.stringify(model)}`)
   const pick = model ? [`--model=${model}`] : []
   if (id === 'claude') {
@@ -112,7 +113,9 @@ export function command(id: SubscriptionId, model: string, system: string, promp
     return {
       // --ignore-user-config: none of the user's MCP servers, plugins, profiles or base URL.
       args: ['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
-        ...CODEX_DISABLED.flatMap((f) => ['--disable', f]), '-c', 'mcp_servers={}', '-c', 'web_search="disabled"', ...pick, '-'],
+        ...CODEX_DISABLED.flatMap((f) => ['--disable', f]), '-c', 'mcp_servers={}', '-c', 'web_search="disabled"',
+        // Through our proxy's Codex listener, as the app's Codex setting does for the user's own runs.
+        ...(proxy ? ['-c', `openai_base_url=${JSON.stringify(proxy.openaiBaseUrl)}`] : []), ...pick, '-'],
       stdin
     }
   }
@@ -222,9 +225,23 @@ export function toolEnvironment(base: NodeJS.ProcessEnv, id: SubscriptionId, hom
   return env
 }
 
+/**
+ * Routes a tool through our proxy, as the app's client settings do for the user's own runs (the tools run without
+ * those settings). Claude Code and Gemini CLI take the HTTPS proxy and its CA from the environment; Codex takes a
+ * base URL on its command line instead (see `command`).
+ */
+export function proxyEnvironment(env: NodeJS.ProcessEnv, id: SubscriptionId, proxy: ProxyEnv | null): NodeJS.ProcessEnv {
+  if (!proxy || id === 'codex') return env
+  const noProxy = (env.NO_PROXY ?? env.no_proxy ?? '').split(',').map((h) => h.trim()).filter(Boolean)
+  const hosts = [...new Set([...noProxy, ...proxy.noProxyHosts])].join(',')
+  return { ...env, HTTPS_PROXY: proxy.proxyUrl, https_proxy: proxy.proxyUrl, NODE_EXTRA_CA_CERTS: proxy.caFile, NO_PROXY: hosts, no_proxy: hosts }
+}
+
 export interface AskOptions {
   program: string
   env: NodeJS.ProcessEnv
+  /** Our proxy, when it is up: the request goes through it. */
+  proxy?: ProxyEnv | null
   model: string
   messages: ChatTurn[]
   /** Called with each piece of text as it is written (Claude Code), or once with the whole answer. */
@@ -237,15 +254,15 @@ export interface AskOptions {
 export async function ask(id: SubscriptionId, o: AskOptions): Promise<Answer> {
   const name = SUBSCRIPTIONS[id].name
   const { system, prompt } = transcript(o.messages)
-  const { args, stdin } = command(id, o.model, system, prompt)
+  const { args, stdin } = command(id, o.model, system, prompt, o.proxy ?? null)
   // An empty folder: the tool finds no project files or instructions of its own there.
   const cwd = await fs.mkdtemp(join(tmpdir(), 'ai-desktop-proxy-api-'))
-  let env = o.env
+  let env = proxyEnvironment(o.env, id, o.proxy ?? null)
   if (id === 'gemini') {
     // System settings override the user's and the workspace's: no built-in tools, MCP servers or extensions.
     const settings = join(cwd, 'gemini-system-settings.json')
     await fs.writeFile(settings, JSON.stringify({ tools: { exclude: GEMINI_TOOLS }, mcpServers: {}, mcp: { allowed: [] } }))
-    env = { ...o.env, GEMINI_CLI_SYSTEM_SETTINGS_PATH: settings }
+    env = { ...env, GEMINI_CLI_SYSTEM_SETTINGS_PATH: settings }
   }
   try {
     const { code, stdout, stderr, streamed } = await new Promise<{ code: number; stdout: string; stderr: string; streamed: boolean }>((resolve, reject) => {

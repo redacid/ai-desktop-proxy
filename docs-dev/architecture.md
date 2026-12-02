@@ -143,6 +143,12 @@ browsers); Gemini gets `--extensions none` and a temporary `GEMINI_CLI_SYSTEM_SE
 its built-in tools and MCP servers. Without that, a prompt sent to the API could make the tool read local files and
 return them. Model names must match `MODEL_NAME` and go as one `--model=<name>` argument, so a caller cannot slip an
 option in. Codex and Gemini keep their own system prompt, so ours is prepended to the request. A closed HTTP connection aborts the request and kills the tool.
+Since the user's settings (and with them the client routes the app wrote) are skipped, the route to our proxy is
+passed per request instead (`route` in `index.ts`, `proxyEnvironment` and `command` in `cli.ts`): Claude Code and
+Gemini CLI get `HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS` and `NO_PROXY` in their environment, Codex gets
+`-c openai_base_url=<Codex listener>`. Only while our service holds that port (the same check that keeps clients from
+sending credentials to a foreign listener) and, for the HTTPS proxy, the CA file exists; otherwise the request goes
+direct. The API never starts or waits for the proxy.
 
 "Your own login" leaves `CLAUDE_CONFIG_DIR`/`CODEX_HOME`/`GEMINI_CLI_HOME` alone; "the app's login" points them at
 `<userData>/subscriptions/<id>`. The app never logs the user's own tool login in or out, and writes Gemini's

@@ -2,7 +2,8 @@ import { chmod, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { answerOf, ask, CliError, command, failure, jsonEvents, toolEnvironment, transcript } from './cli'
+import { buildProxyEnv } from '../proxy-env'
+import { answerOf, ask, CliError, command, failure, jsonEvents, proxyEnvironment, toolEnvironment, transcript } from './cli'
 
 /** A stand-in program: a Node script that prints `stdout` (after echoing what it read, when asked). */
 async function fakeTool(script: string): Promise<string> {
@@ -87,6 +88,26 @@ describe('toolEnvironment', () => {
     const env = toolEnvironment({ PATH: '/bin', ANTHROPIC_API_KEY: 'k', OPENAI_API_KEY: 'k', CLAUDECODE: '1' }, 'claude', '/data/claude')
     expect(env).toEqual({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/data/claude' })
     expect(toolEnvironment({ HOME: '/h' }, 'codex', null)).toEqual({ HOME: '/h' })
+  })
+})
+
+describe('proxy route', () => {
+  const proxy = buildProxyEnv(8877, '/ca.pem', 8878)
+  it('points Codex at the proxy\'s Codex listener on its command line', () => {
+    const { args } = command('codex', 'm', '', 'x', proxy)
+    expect(args.slice(-3)).toEqual(['openai_base_url="http://127.0.0.1:8878/v1"', '--model=m', '-'])
+    expect(command('codex', '', '', 'x').args.join(' ')).not.toContain('openai_base_url')
+    expect(proxyEnvironment({ PATH: '/bin' }, 'codex', proxy)).toEqual({ PATH: '/bin' })
+  })
+  it('gives Claude Code and Gemini CLI the HTTPS proxy and its CA, keeping local hosts direct', () => {
+    const env = proxyEnvironment({ NO_PROXY: 'corp.lan,localhost' }, 'claude', proxy)
+    expect(env).toMatchObject({ HTTPS_PROXY: 'http://127.0.0.1:8877', NODE_EXTRA_CA_CERTS: '/ca.pem', NO_PROXY: 'corp.lan,localhost,127.0.0.1' })
+    expect(proxyEnvironment({ A: '1' }, 'gemini', null)).toEqual({ A: '1' })
+  })
+  it('runs the tool with the route', async () => {
+    const program = await fakeTool(`console.log(JSON.stringify({ response: process.env.HTTPS_PROXY + ' ' + process.env.NODE_EXTRA_CA_CERTS }))`)
+    expect((await ask('gemini', { program, env: process.env, proxy, model: '', messages: [{ role: 'user', content: 'hi' }] })).text)
+      .toBe('http://127.0.0.1:8877 /ca.pem')
   })
 })
 
