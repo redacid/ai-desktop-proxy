@@ -25,6 +25,7 @@ export interface SubscriptionApiDeps {
   subscriptions: Subscriptions
   /** Why the port is taken (the process holding it), for the error shown on the tab. */
   portOwner: (port: number) => Promise<string | null>
+  version?: string
 }
 
 /** The API server, its settings and the subscriptions behind it, as one piece for the main process. */
@@ -37,6 +38,7 @@ export class SubscriptionApi extends EventEmitter {
     super()
     this.server = new ApiServer({
       key: () => this.deps.prefs().key,
+      version: deps.version,
       models: async () => (await this.subscriptionInfos()).flatMap((s) =>
         s.program && s.loggedIn !== false ? [{ id: s.id, owner: s.id }, ...s.models.map((m) => ({ id: m.id, owner: s.id }))] : []),
       answer: async (id, model, messages, onDelta, signal) => {
@@ -82,6 +84,7 @@ export class SubscriptionApi extends EventEmitter {
       listening: this.server.listening,
       error: this.error,
       baseUrl: `http://127.0.0.1:${prefs.port}/v1`,
+      docsUrl: `http://127.0.0.1:${prefs.port}/docs`,
       active: this.server.active,
       served: this.server.served,
       lastError: this.server.lastError,

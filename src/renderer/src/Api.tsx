@@ -153,6 +153,13 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
       <dl className="api-facts">
         <dt>Base URL</dt>
         <dd><code>{state.baseUrl}</code> <button className="link" onClick={() => copy(state.baseUrl)}>Copy</button></dd>
+        <dt>Docs</dt>
+        <dd>
+          {state.listening
+            ? <><a href={state.docsUrl} target="_blank" rel="noreferrer">Swagger UI ↗</a>{' '}
+              <a href={state.docsUrl.replace(/\/docs$/, '/openapi.json')} target="_blank" rel="noreferrer">openapi.json ↗</a></>
+            : <span className="detail">available while the API runs</span>}
+        </dd>
         <dt>API key</dt>
         <dd>
           <code>{showKey ? state.key : '•'.repeat(24)}</code>{' '}

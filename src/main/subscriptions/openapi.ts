@@ -1,0 +1,185 @@
+/**
+ * OpenAPI 3.1 description of the local API, and a Swagger UI page for it. Both are served without the key
+ * (they hold no secrets); "Try it out" in Swagger UI asks for the key through its Authorize button.
+ */
+
+/** Swagger UI from jsDelivr, pinned and checked with Subresource Integrity, so the app ships no copy of it. */
+const SWAGGER_UI = 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14'
+const SWAGGER_CSS_SRI = 'sha384-wxLW6kwyHktdDGr6Pv1zgm/VGJh99lfUbzSn6HNHBENZlCN7W602k9VkGdxuFvPn'
+const SWAGGER_JS_SRI = 'sha384-wmyclcVGX/WhUkdkATwhaK1X1JtiNrr2EoYJ+diV3vj4v6OC5yCeSu+yW13SYJep'
+
+const error = { $ref: '#/components/responses/Error' }
+
+/** The spec, with the models the API accepts right now as the `model` field's examples. */
+export function openApiSpec(baseUrl: string, version: string, models: string[]): object {
+  const example = models.find((m) => m.startsWith('claude/')) ?? models[0] ?? 'claude/sonnet'
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: 'AI Desktop Proxy local API',
+      version,
+      description: 'OpenAI-compatible API on this computer. Each request is answered by a subscription\'s own command-line tool '
+        + '(Claude Code, Codex CLI, Gemini CLI) with the account it is logged in with. Text only: tool calls and images are refused; '
+        + 'sampling options such as `temperature` and `max_tokens` are accepted and ignored.',
+      license: { name: 'MIT', url: 'https://github.com/redacid/ai-desktop-proxy/blob/main/LICENSE' }
+    },
+    externalDocs: { description: 'User guide', url: 'https://redacid.github.io/ai-desktop-proxy/api/' },
+    servers: [{ url: baseUrl }],
+    security: [{ bearer: [] }],
+    paths: {
+      '/models': {
+        get: {
+          operationId: 'listModels',
+          summary: 'Models of the installed, logged-in subscriptions',
+          responses: {
+            200: { description: 'Models', content: { 'application/json': { schema: { $ref: '#/components/schemas/ModelList' } } } },
+            401: error
+          }
+        }
+      },
+      '/chat/completions': {
+        post: {
+          operationId: 'createChatCompletion',
+          summary: 'Answer a conversation',
+          description: 'With `stream: true` the answer comes as server-sent events (`chat.completion.chunk` objects, then `data: [DONE]`). '
+            + 'Claude Code streams as it writes; Codex CLI and Gemini CLI send the whole answer at the end.',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ChatCompletionRequest' },
+                example: { model: example, messages: [{ role: 'system', content: 'Answer briefly.' }, { role: 'user', content: 'Hello' }] }
+              }
+            }
+          },
+          responses: {
+            200: {
+              description: 'The answer',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/ChatCompletion' } },
+                'text/event-stream': { schema: { type: 'string', description: 'Lines `data: <ChatCompletionChunk JSON>`, ending with `data: [DONE]`' } }
+              }
+            },
+            400: error,
+            401: { ...error, description: 'Wrong key, or the subscription is not logged in (`code: not_logged_in`)' },
+            404: { ...error, description: 'Unknown model' },
+            429: { ...error, description: "The subscription's usage limit is reached" },
+            502: { ...error, description: 'The tool failed' },
+            503: { ...error, description: 'The tool is not installed' },
+            504: { ...error, description: 'No answer within 10 minutes' }
+          }
+        }
+      }
+    },
+    components: {
+      securitySchemes: { bearer: { type: 'http', scheme: 'bearer', description: 'The key from the API tab of AI Desktop Proxy' } },
+      responses: {
+        Error: { description: 'Error', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } }
+      },
+      schemas: {
+        Model: {
+          type: 'object',
+          required: ['id', 'object', 'created', 'owned_by'],
+          properties: {
+            id: { type: 'string', examples: models.length ? models : ['claude/sonnet'] },
+            object: { const: 'model' },
+            created: { type: 'integer' },
+            owned_by: { type: 'string', enum: ['claude', 'codex', 'gemini'] }
+          }
+        },
+        ModelList: {
+          type: 'object',
+          required: ['object', 'data'],
+          properties: { object: { const: 'list' }, data: { type: 'array', items: { $ref: '#/components/schemas/Model' } } }
+        },
+        Message: {
+          type: 'object',
+          required: ['role'],
+          properties: {
+            role: { type: 'string', enum: ['system', 'developer', 'user', 'assistant'] },
+            content: {
+              oneOf: [
+                { type: 'string' },
+                { type: 'array', items: { type: 'object', required: ['type', 'text'], properties: { type: { const: 'text' }, text: { type: 'string' } } } },
+                { type: 'null' }
+              ]
+            }
+          }
+        },
+        ChatCompletionRequest: {
+          type: 'object',
+          required: ['model', 'messages'],
+          properties: {
+            model: {
+              type: 'string',
+              description: '`<subscription>/<model>` from GET /models, or just `claude`, `codex` or `gemini` for the tool\'s default',
+              examples: models.length ? models : ['claude/sonnet', 'codex', 'gemini/pro']
+            },
+            messages: { type: 'array', minItems: 1, items: { $ref: '#/components/schemas/Message' } },
+            stream: { type: 'boolean', default: false },
+            stream_options: { type: 'object', properties: { include_usage: { type: 'boolean' } } }
+          },
+          additionalProperties: true
+        },
+        Usage: {
+          type: 'object',
+          properties: { prompt_tokens: { type: 'integer' }, completion_tokens: { type: 'integer' }, total_tokens: { type: 'integer' } }
+        },
+        ChatCompletion: {
+          type: 'object',
+          required: ['id', 'object', 'created', 'model', 'choices'],
+          properties: {
+            id: { type: 'string' },
+            object: { const: 'chat.completion' },
+            created: { type: 'integer' },
+            model: { type: 'string' },
+            choices: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  index: { type: 'integer' },
+                  message: { type: 'object', properties: { role: { const: 'assistant' }, content: { type: 'string' } } },
+                  finish_reason: { type: 'string', enum: ['stop', 'length'] }
+                }
+              }
+            },
+            usage: { $ref: '#/components/schemas/Usage' }
+          }
+        },
+        Error: {
+          type: 'object',
+          required: ['error'],
+          properties: {
+            error: {
+              type: 'object',
+              properties: { message: { type: 'string' }, type: { type: 'string' }, code: { type: ['string', 'null'] } }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** The Swagger UI page; it reads the spec from the same server. */
+export function swaggerPage(specUrl: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Desktop Proxy API</title>
+<link rel="stylesheet" href="${SWAGGER_UI}/swagger-ui.css" integrity="${SWAGGER_CSS_SRI}" crossorigin="anonymous">
+<style>body { margin: 0; background: #fafafa; }</style>
+</head>
+<body>
+<div id="swagger-ui"></div>
+<script src="${SWAGGER_UI}/swagger-ui-bundle.js" integrity="${SWAGGER_JS_SRI}" crossorigin="anonymous"></script>
+<script>
+window.ui = SwaggerUIBundle({ url: ${JSON.stringify(specUrl)}, dom_id: '#swagger-ui', deepLinking: true, persistAuthorization: false, tryItOutEnabled: true })
+</script>
+</body>
+</html>
+`
+}

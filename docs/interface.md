@@ -74,6 +74,7 @@ See [Tools](tools.md) for what each tool does and what its buttons change.
 | Control | Meaning |
 |---|---|
 | Local API switch | Starts or stops the OpenAI-compatible API on `127.0.0.1`; it runs while the app runs |
+| Docs | Swagger UI and the OpenAPI description of the API, while it runs |
 | Base URL, API key | What other programs need; **Copy**, **Show**, and **New key** (the old one stops working) |
 | Port | Where the API listens (8879 by default) |
 | Subscription cards | Claude Code, Codex CLI and Gemini CLI: installed version, login state and the models the API accepts |

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { CliError } from './cli'
-import { ApiServer, parseModel, readMessages, type AnswerFn } from './server'
+import { ApiServer, hostAllowed, parseModel, readMessages, type AnswerFn } from './server'
 
 const KEY = 'adp-test-key'
 let server: ApiServer | null = null
@@ -86,6 +86,44 @@ describe('ApiServer', () => {
     expect((await res.json() as { error: { message: string } }).error.message).toContain('usage limit')
     expect(server!.lastError).toContain('usage limit')
     expect((await post(url, { model: 'gpt-4o', messages: [{ role: 'user', content: 'x' }] })).status).toBe(404)
+  })
+
+  it('serves the OpenAPI description and Swagger UI without the key', async () => {
+    const url = await start(async () => ({ text: '', usage: { inputTokens: 0, outputTokens: 0 }, finish: 'stop' }))
+    const root = url.replace(/\/v1$/, '')
+    const spec = await (await fetch(`${root}/openapi.json`)).json() as {
+      openapi: string; servers: { url: string }[]; paths: Record<string, unknown>
+      components: { schemas: { ChatCompletionRequest: { properties: { model: { examples: string[] } } } } }
+    }
+    expect(spec.openapi).toBe('3.1.0')
+    expect(spec.servers[0].url).toBe(url)
+    expect(Object.keys(spec.paths)).toEqual(['/models', '/chat/completions'])
+    // Without the key the spec does not tell which subscriptions are logged in.
+    expect(spec.components.schemas.ChatCompletionRequest.properties.model.examples).toEqual(['claude/sonnet', 'codex', 'gemini/pro'])
+    const keyed = await (await fetch(`${root}/openapi.json`, { headers: { authorization: `Bearer ${KEY}` } })).json() as typeof spec
+    expect(keyed.components.schemas.ChatCompletionRequest.properties.model.examples).toEqual(['claude', 'claude/sonnet'])
+    const page = await fetch(`${root}/docs`)
+    expect(page.headers.get('content-type')).toContain('text/html')
+    const html = await page.text()
+    expect(html).toContain('swagger-ui-bundle.js')
+    expect(html).toMatch(/integrity="sha384-/)
+    expect(html).toContain('"/openapi.json"')
+    // Everything else still needs the key.
+    expect((await fetch(`${url}/models`)).status).toBe(401)
+  })
+
+  it('refuses requests addressed to another host name (DNS rebinding)', async () => {
+    expect(hostAllowed('127.0.0.1:8879', 8879)).toBe(true)
+    expect(hostAllowed('LOCALHOST:8879', 8879)).toBe(true)
+    expect(hostAllowed('evil.example:8879', 8879)).toBe(false)
+    expect(hostAllowed('127.0.0.1:9999', 8879)).toBe(false)
+    expect(hostAllowed(undefined, 8879)).toBe(false)
+    const url = await start(async () => ({ text: '', usage: { inputTokens: 0, outputTokens: 0 }, finish: 'stop' }))
+    const { request } = await import('node:http')
+    const status = await new Promise<number>((resolve) => {
+      request(`${url}/models`, { headers: { host: `evil.example:${server!.port}`, authorization: `Bearer ${KEY}` } }, (res) => resolve(res.statusCode ?? 0)).end()
+    })
+    expect(status).toBe(421)
   })
 
   it('reports a taken port', async () => {

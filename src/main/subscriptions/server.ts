@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { SubscriptionId } from '@shared/ipc'
 import { CliError, MODEL_NAME, SUBSCRIPTION_IDS, type Answer, type ChatTurn } from './cli'
+import { openApiSpec, swaggerPage } from './openapi'
 
 /**
  * The local OpenAI-compatible API: GET /v1/models and POST /v1/chat/completions on 127.0.0.1, each
@@ -23,6 +24,8 @@ export interface ServerDeps {
   answer: AnswerFn
   /** Model ids per subscription for /v1/models, e.g. "claude/sonnet". */
   models: () => Promise<{ id: string; owner: SubscriptionId }[]>
+  /** App version, shown in the OpenAPI description. */
+  version?: string
 }
 
 export const newKey = (): string => `adp-${randomBytes(24).toString('base64url')}`
@@ -70,6 +73,12 @@ function keyMatches(header: string | undefined, key: string): boolean {
   const given = Buffer.from((header ?? '').replace(/^Bearer\s+/i, ''))
   const wanted = Buffer.from(key)
   return given.length === wanted.length && timingSafeEqual(given, wanted)
+}
+
+/** The Host header names this computer: 127.0.0.1, localhost or [::1], on the port we listen on. */
+export function hostAllowed(host: string | undefined, port: number | null): boolean {
+  if (!host || port === null) return false
+  return ['127.0.0.1', 'localhost', '[::1]'].some((name) => host.toLowerCase() === `${name}:${port}`)
 }
 
 function sendJson(res: ServerResponse, status: number, data: unknown): void {
@@ -160,7 +169,22 @@ export class ApiServer extends EventEmitter {
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const path = (req.url ?? '/').split('?')[0].replace(/\/+$/, '')
-    if (!keyMatches(req.headers.authorization, this.deps.key())) {
+    // A web page can point its own host name at 127.0.0.1 (DNS rebinding) and then read answers as same-origin;
+    // only requests addressed to this computer by name or address are served.
+    if (!hostAllowed(req.headers.host, this.port)) return apiError(res, 421, 'Requests must be addressed to 127.0.0.1 or localhost', 'invalid_request_error', 'wrong_host')
+    const authorized = keyMatches(req.headers.authorization, this.deps.key())
+    // The description and its page hold no secrets: open without the key, so a browser can show them.
+    if (req.method === 'GET' && (path === '' || path === '/docs')) {
+      const page = swaggerPage('/openapi.json')
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': Buffer.byteLength(page) })
+      return void res.end(page)
+    }
+    if (req.method === 'GET' && (path === '/openapi.json' || path === '/v1/openapi.json')) {
+      // Which subscriptions are logged in is not for callers without the key; they get the static examples.
+      const models = authorized ? await this.deps.models().catch(() => []) : []
+      return sendJson(res, 200, openApiSpec(`http://127.0.0.1:${this.port}/v1`, this.deps.version ?? '0.0.0', models.map((m) => m.id)))
+    }
+    if (!authorized) {
       return apiError(res, 401, 'Missing or wrong API key: send the key from the API tab as "Authorization: Bearer <key>"', 'authentication_error', 'invalid_api_key')
     }
     try {
