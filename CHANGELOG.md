@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.9 — 2026-12-02
+
+Changes since 0.2.8.
+
+- Route local API requests through the proxy when it runs (#12) (7109f89)
+
 ## 0.2.8 — 2026-12-02
 
 Changes since 0.2.7.
