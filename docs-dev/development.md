@@ -49,6 +49,10 @@ touch your real `~/.claude`, systemd or network:
 - `ProxyManager`/`HeadroomService` pieces: unit rendering and quoting, outdated/legacy detection, port owner.
 - `parseStatsHistory` against `examples/headroom-stats.json`; `parseFeed`/`detailFromFeed` and the renderer's
   `messages.ts` against `examples/headroom-feed.json`.
+- Subscription API: `cli.ts` against small Node stand-in programs (streaming, cancel, timeout, missing tool),
+  `logins.ts` with an injected runner and spawner (login status per tool and login choice, a login with a pasted code,
+  Gemini's pseudo-terminal wrapper), and `server.ts` on port 0 with a fake answer function (key check, models, JSON and
+  SSE answers, error mapping). No test runs a real CLI; try one by hand with the API tab and `curl`.
 - `ToolManager`: injected registry requests, command runners, clock, client discovery and headroom lifecycle;
   temporary roots for cache, binaries and symlinks. Covers approval cancellation, six-hour persistence/backoff,
   per-client plugin detection, native command plans, source conflicts, external/stopped services, checksum

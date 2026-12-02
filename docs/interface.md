@@ -67,6 +67,22 @@ Statistics have different meanings: headroom and RTK report their own savings; P
 used, not what it saved; Chisle reports compressed tool output; ccusage reports what you spent.
 See [Tools](tools.md) for what each tool does and what its buttons change.
 
+## API: use your subscriptions from other programs
+
+[![API tab: the local API, its key and the three subscriptions](images/api.png)](images/api.png)
+
+| Control | Meaning |
+|---|---|
+| Local API switch | Starts or stops the OpenAI-compatible API on `127.0.0.1`; it runs while the app runs |
+| Base URL, API key | What other programs need; **Copy**, **Show**, and **New key** (the old one stops working) |
+| Port | Where the API listens (8879 by default) |
+| Subscription cards | Claude Code, Codex CLI and Gemini CLI: installed version, login state and the models the API accepts |
+| Login | **Your own login** (what the tool uses for you) or **The app's login** (a separate account) |
+| Log in / Log out | For the app's login: a link to open and, for Claude and Gemini, a code to paste back |
+| Install | Installs a missing tool with npm into `~/.local` after a confirmation |
+
+See [Local API](api.md) for the models, the limits and examples.
+
 ## Settings: app updates and connection settings
 
 [![Settings tab: application update preferences and the proxy, Codex and headroom connection settings](images/settings.png)](images/settings.png)

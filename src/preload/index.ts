@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC, type Api, type AppStatus, type CheckProgress, type ToolInfo, type AppUpdateState } from '@shared/ipc'
+import { IPC, type Api, type ApiState, type AppStatus, type CheckProgress, type ToolInfo, type AppUpdateState } from '@shared/ipc'
 
 const api: Api = {
   getUpdate: () => ipcRenderer.invoke(IPC.getUpdate),
@@ -37,6 +37,14 @@ const api: Api = {
     const handler = (_: unknown, status: AppStatus): void => listener(status)
     ipcRenderer.on(IPC.statusChanged, handler)
     return () => ipcRenderer.removeListener(IPC.statusChanged, handler)
+  },
+  getApi: () => ipcRenderer.invoke(IPC.getApi),
+  saveApi: (settings) => ipcRenderer.invoke(IPC.saveApi, settings),
+  apiAction: (action) => ipcRenderer.invoke(IPC.apiAction, action),
+  onApi: (listener) => {
+    const handler = (_: unknown, state: ApiState): void => listener(state)
+    ipcRenderer.on(IPC.apiChanged, handler)
+    return () => ipcRenderer.removeListener(IPC.apiChanged, handler)
   },
   onCheckProgress: (listener) => {
     const handler = (_: unknown, progress: CheckProgress): void => listener(progress)

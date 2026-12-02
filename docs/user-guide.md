@@ -13,13 +13,14 @@ On GNOME the tray icon needs the AppIndicator extension.
 
 ## The window
 
-The window has four tabs:
+The window has five tabs:
 
 | Tab | What it holds |
 |---|---|
 | Overview | The request path: a card per client app, the shared Proxy and Compressor, and each client's provider; its dot repeats the overall state |
 | Savings | headroom savings and recent requests |
 | Tools | Optional tools and their updates, see [Tools](tools.md) |
+| API | The local OpenAI-compatible API and the subscription logins behind it, see [Local API](api.md) |
 | Settings | App and headroom settings |
 
 Errors and the Install log stay visible on every tab, and a running tool action keeps going when you switch tabs.
@@ -195,6 +196,8 @@ options do not reach that headroom.
 | `~/.config/systemd/user/ai-desktop-proxy-headroom.service` | headroom service (only if the app runs headroom) |
 | `~/.config/autostart/ai-desktop-proxy.desktop` | Start at login (only if enabled) |
 | `~/.mitmproxy/` | mitmproxy's CA; trusted only by clients the app routes, never by the system |
+| `~/.config/ai-desktop-proxy/subscriptions/` | The app's own logins of Claude Code, Codex CLI and Gemini CLI for the [local API](api.md) (only after **Log in** there) |
+| `~/.local/bin/claude`, `codex`, `gemini` | Installed with npm only when you press **Install** on the API tab |
 
 Tools you connect on the Tools tab change the client through the tool's or the client's own commands, which the
 confirmation lists: RTK adds hooks and `RTK.md` instructions, plugins go into the client's plugin registry, and MCP

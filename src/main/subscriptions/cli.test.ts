@@ -1,0 +1,118 @@
+import { chmod, mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { answerOf, ask, CliError, command, failure, jsonEvents, toolEnvironment, transcript } from './cli'
+
+/** A stand-in program: a Node script that prints `stdout` (after echoing what it read, when asked). */
+async function fakeTool(script: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'adp-cli-'))
+  const path = join(dir, 'tool')
+  await writeFile(path, `#!${process.execPath}\n${script}\n`)
+  await chmod(path, 0o755)
+  return path
+}
+
+describe('transcript', () => {
+  it('passes a single user message as it is, with system and developer messages as the system prompt', () => {
+    expect(transcript([{ role: 'system', content: 'Be brief.' }, { role: 'developer', content: 'Use English.' }, { role: 'user', content: 'Hi' }]))
+      .toEqual({ system: 'Be brief.\n\nUse English.', prompt: 'Hi' })
+  })
+  it('writes a conversation out as turns', () => {
+    const { prompt } = transcript([{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }])
+    expect(prompt).toBe("User: a\n\nAssistant: b\n\nUser: c\n\nWrite the assistant's next answer only.")
+  })
+})
+
+describe('command', () => {
+  it('runs Claude Code without tools, MCP servers, sessions or the user settings', () => {
+    const { args, stdin } = command('claude', 'sonnet', 'sys', 'hello')
+    expect(args).toEqual(['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--tools', '',
+      '--strict-mcp-config', '--no-session-persistence', '--setting-sources', 'project', '--model', 'sonnet', '--system-prompt', 'sys'])
+    expect(stdin).toBe('hello')
+  })
+  it('runs Codex read-only and ephemeral, without MCP servers, the system prompt before the request', () => {
+    const { args, stdin } = command('codex', '', 'sys', 'hello')
+    expect(args).toEqual(['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '-c', 'mcp_servers={}', '-'])
+    expect(stdin).toBe('sys\n\nhello')
+  })
+  it('runs Gemini CLI in plan mode', () => {
+    expect(command('gemini', 'pro', '', 'hello').args).toEqual(['--output-format', 'json', '--approval-mode', 'plan', '--model', 'pro', '--prompt', ''])
+  })
+})
+
+describe('answers', () => {
+  it('reads Claude Code results and usage', () => {
+    const events = jsonEvents('{"type":"system"}\n{"type":"result","result":"pong","usage":{"input_tokens":3,"output_tokens":1}}\n')
+    expect(answerOf('claude', events)).toEqual({ text: 'pong', usage: { inputTokens: 3, outputTokens: 1 }, finish: 'stop' })
+  })
+  it('reports a Claude Code login problem as a login error', () => {
+    const events = [{ type: 'result', is_error: true, result: 'Failed to authenticate: OAuth session expired' }]
+    expect(() => answerOf('claude', events)).toThrow(expect.objectContaining({ kind: 'login' }) as Error)
+  })
+  it('takes the last Codex agent message and ignores reconnect errors', () => {
+    const events = jsonEvents([
+      '{"type":"error","message":"reconnecting"}',
+      '{"type":"item.completed","item":{"type":"agent_message","text":"pong"}}',
+      '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}'
+    ].join('\n'))
+    expect(answerOf('codex', events)).toEqual({ text: 'pong', usage: { inputTokens: 10, outputTokens: 2 }, finish: 'stop' })
+  })
+  it('reports a failed Codex turn', () => {
+    expect(() => answerOf('codex', [{ type: 'turn.failed', error: { message: 'model not supported' } }])).toThrow('Codex CLI: model not supported')
+  })
+  it('reads a Gemini CLI answer, also after leading text', () => {
+    expect(answerOf('gemini', jsonEvents('Loaded credentials.\n{\n  "response": "pong"\n}')).text).toBe('pong')
+  })
+  it('tells usage limits apart', () => {
+    expect(failure('Codex CLI', "You've hit your usage limit").kind).toBe('limit')
+    expect(failure('Codex CLI', 'something else').kind).toBe('other')
+  })
+})
+
+describe('toolEnvironment', () => {
+  it('drops API keys and points the tool at the app login folder', () => {
+    const env = toolEnvironment({ PATH: '/bin', ANTHROPIC_API_KEY: 'k', OPENAI_API_KEY: 'k', CLAUDECODE: '1' }, 'claude', '/data/claude')
+    expect(env).toEqual({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/data/claude' })
+    expect(toolEnvironment({ HOME: '/h' }, 'codex', null)).toEqual({ HOME: '/h' })
+  })
+})
+
+describe('ask', () => {
+  it('streams Claude Code text as it is written', async () => {
+    const program = await fakeTool(`
+      let input = ''
+      process.stdin.on('data', (d) => input += d)
+      process.stdin.on('end', () => {
+        const delta = (text) => console.log(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } }))
+        delta('po'); delta('ng:' + input)
+        console.log(JSON.stringify({ type: 'result', result: 'pong:' + input, usage: { input_tokens: 1, output_tokens: 2 } }))
+      })`)
+    const pieces: string[] = []
+    const answer = await ask('claude', { program, env: process.env, model: '', messages: [{ role: 'user', content: 'hi' }], onDelta: (t) => pieces.push(t) })
+    expect(pieces).toEqual(['po', 'ng:hi'])
+    expect(answer.text).toBe('pong:hi')
+  })
+  it('gives the whole answer once for Codex', async () => {
+    const program = await fakeTool(`console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'pong' } }))`)
+    const pieces: string[] = []
+    await ask('codex', { program, env: process.env, model: '', messages: [{ role: 'user', content: 'hi' }], onDelta: (t) => pieces.push(t) })
+    expect(pieces).toEqual(['pong'])
+  })
+  it('reports a missing program and a failing one', async () => {
+    await expect(ask('gemini', { program: '/nonexistent/gemini', env: process.env, model: '', messages: [{ role: 'user', content: 'hi' }] }))
+      .rejects.toMatchObject({ kind: 'missing' })
+    const program = await fakeTool(`console.error('Please log in first'); process.exit(1)`)
+    await expect(ask('gemini', { program, env: process.env, model: '', messages: [{ role: 'user', content: 'hi' }] }))
+      .rejects.toBeInstanceOf(CliError)
+  })
+  it('stops the tool when the request is cancelled or takes too long', async () => {
+    const program = await fakeTool(`setTimeout(() => {}, 60_000)`)
+    const controller = new AbortController()
+    const asked = ask('codex', { program, env: process.env, model: '', messages: [{ role: 'user', content: 'hi' }], signal: controller.signal })
+    setTimeout(() => controller.abort(), 100)
+    await expect(asked).rejects.toThrow('cancelled')
+    await expect(ask('codex', { program, env: process.env, model: '', messages: [{ role: 'user', content: 'hi' }], timeoutMs: 200 }))
+      .rejects.toMatchObject({ kind: 'timeout' })
+  })
+})

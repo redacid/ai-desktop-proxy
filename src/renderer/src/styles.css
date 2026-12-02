@@ -282,3 +282,24 @@ button.danger { color: var(--down); border-color: color-mix(in srgb, var(--down)
 .tool-chips li.on { background: var(--ok); color: #fff; }
 .tool-chips li.off { background: color-mix(in srgb, var(--unknown) 18%, var(--card)); color: var(--muted); border-color: color-mix(in srgb, var(--unknown) 30%, transparent); }
 .tool-chips li.unknown { background: none; color: var(--muted); border-color: var(--border); border-style: dashed; }
+
+/* API tab */
+.card.api header .switch, .card.subscription header .badge { margin-left: auto; }
+.detail.small { font-size: 12px; margin-top: 6px; }
+.api-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; margin: 12px 0 0; align-items: center; }
+.api-facts dt { color: var(--muted); font-size: 13px; }
+.api-facts dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.api-facts code, .detail code { font: 12px/1.4 ui-monospace, monospace; overflow-wrap: anywhere; }
+.example { margin: 12px 0 0; padding: 10px; border-radius: 6px; background: color-mix(in srgb, var(--unknown) 10%, var(--card)); border: 1px solid var(--border); font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-form { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.code-form input { width: 12em; }
+.api-facts .code-form { margin: 0; }
+.api-facts .code-form input { width: 7em; }
+.source { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 13px; }
+.login-flow { margin-top: 10px; padding: 10px; border: 1px dashed var(--border); border-radius: 6px; display: grid; gap: 6px; }
+.login-flow p { margin: 0; }
+.login-flow .detail { display: flex; gap: 6px; align-items: center; }
+.user-code { font: 600 20px/1.2 ui-monospace, monospace; letter-spacing: 2px; }
+.tool-chips li.model { background: color-mix(in srgb, var(--accent) 14%, var(--card)); border-color: color-mix(in srgb, var(--accent) 30%, transparent); font-family: ui-monospace, monospace; }
+.card.api, .card.subscription { margin-bottom: 12px; }
+.card.api .health { text-transform: none; }

@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs'
-import type { HeadroomOptions } from '@shared/ipc'
+import type { HeadroomOptions, LoginSource, SubscriptionId } from '@shared/ipc'
 import type { AppliedRecord } from './clients/types'
 import { DEFAULT_HEADROOM_OPTIONS, normalizeHeadroomOptions } from './compressors/headroom-options'
 import { writeJsonAtomic } from './fsutil'
@@ -9,6 +9,17 @@ export interface ClientPrefs {
   enabled: boolean
   applied: AppliedRecord | null // what we last wrote into its config
 }
+
+/** The local subscription API (subscriptions/). */
+export interface ApiPrefs {
+  enabled: boolean
+  port: number
+  /** Bearer key callers must send; generated on first start. */
+  key: string
+  sources: Record<SubscriptionId, LoginSource>
+}
+
+export const DEFAULT_API_PORT = 8879
 
 export interface Settings {
   proxyPort: number
@@ -22,6 +33,7 @@ export interface Settings {
   autoRepair: boolean
   checkIntervalSec: number
   clients: Record<string, ClientPrefs>
+  api: ApiPrefs
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -32,7 +44,8 @@ export const DEFAULT_SETTINGS: Settings = {
   headroom: DEFAULT_HEADROOM_OPTIONS,
   autoRepair: true,
   checkIntervalSec: 60,
-  clients: {}
+  clients: {},
+  api: { enabled: false, port: DEFAULT_API_PORT, key: '', sources: { claude: 'existing', codex: 'existing', gemini: 'existing' } }
 }
 
 /** App settings and per-client state in one JSON file under the app's userData dir. */
@@ -48,7 +61,9 @@ export class AppStore {
       const headroom = normalizeHeadroomOptions(raw.headroom)
       // 0.1 kept only this one flag at the top level
       if (raw.headroom === undefined && typeof headroomLogMessages === 'boolean') headroom.logMessages = headroomLogMessages
-      this.data = { ...structuredClone(DEFAULT_SETTINGS), ...rest, headroom, clients: { ...(raw.clients ?? {}) } }
+      const defaults = structuredClone(DEFAULT_SETTINGS)
+      const api = { ...defaults.api, ...(raw.api ?? {}), sources: { ...defaults.api.sources, ...(raw.api?.sources ?? {}) } }
+      this.data = { ...defaults, ...rest, headroom, clients: { ...(raw.clients ?? {}) }, api }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
         console.error(`ignoring unreadable ${this.path}:`, err)

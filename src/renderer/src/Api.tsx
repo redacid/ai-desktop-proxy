@@ -1,0 +1,184 @@
+import { useEffect, useState } from 'react'
+import type { ApiAction, ApiSettings, ApiState, LoginSource, SubscriptionInfo } from '@shared/ipc'
+
+const SOURCE_LABEL: Record<LoginSource, string> = {
+  existing: 'Your own login',
+  app: "The app's login"
+}
+
+function copy(text: string): void {
+  void navigator.clipboard.writeText(text)
+}
+
+/** One subscription: installed or not, which login it uses, logging in and out, its models. */
+function Subscription({ sub, locked, onSource, act }: {
+  sub: SubscriptionInfo
+  locked: boolean
+  onSource: (source: LoginSource) => void
+  act: (action: ApiAction) => Promise<void>
+}): React.JSX.Element {
+  const [code, setCode] = useState('')
+  const flow = sub.login?.state === 'running' ? sub.login : null
+  const badge = !sub.program ? 'not installed' : sub.loggedIn === null ? 'login unknown' : sub.loggedIn ? 'logged in' : 'not logged in'
+  const health = !sub.program || sub.loggedIn === false ? 'down' : sub.loggedIn ? 'ok' : 'unknown'
+  return (
+    <section className="card subscription">
+      <header>
+        <span className={`dot ${health}`} />
+        <h2>{sub.name}</h2>
+        <span className={`badge ${health === 'ok' ? '' : 'warn'}`}>{badge}</span>
+      </header>
+      <p className="detail">
+        {sub.program ? <>{sub.version ?? 'installed'} · {sub.program}</> : 'The command-line tool is not installed.'}
+        {sub.account && <> · {sub.account}</>}
+      </p>
+      {!sub.program && sub.install && <>
+        <p className="path">{sub.install}</p>
+        <div className="actions"><button className="primary" disabled={locked} onClick={() => void act({ action: 'install', provider: sub.id })}>Install</button></div>
+      </>}
+      {sub.program && <>
+        <label className="source">
+          Login
+          <select value={sub.source} disabled={locked} onChange={(e) => onSource(e.target.value as LoginSource)}>
+            {(Object.keys(SOURCE_LABEL) as LoginSource[]).map((s) => <option key={s} value={s}>{SOURCE_LABEL[s]}</option>)}
+          </select>
+        </label>
+        <p className="detail small">
+          {sub.source === 'existing'
+            ? `Uses the account you logged in with in ${sub.name} yourself. To change it, log in with the tool in a terminal.`
+            : `A separate login kept by the app, so the API can use another account than your own ${sub.name}.`}
+        </p>
+        {sub.source === 'app' && !flow && (
+          <div className="actions">
+            <button className={sub.loggedIn ? '' : 'primary'} disabled={locked} onClick={() => void act({ action: 'login', provider: sub.id })}>
+              {sub.loggedIn ? 'Log in again' : 'Log in'}
+            </button>
+            {sub.loggedIn && <button disabled={locked} onClick={() => void act({ action: 'logout', provider: sub.id })}>Log out</button>}
+          </div>
+        )}
+        {flow && (
+          <div className="login-flow">
+            {!flow.url && <p className="detail"><span className="spinner" /> Starting {sub.name}…</p>}
+            {flow.url && <p className="detail">1. Open the login page{flow.userCode ? ' and enter this code' : ''}:</p>}
+            {flow.url && <p><a href={flow.url} target="_blank" rel="noreferrer">Open login page ↗</a> <button className="link" onClick={() => copy(flow.url!)}>Copy link</button></p>}
+            {flow.userCode && <p className="user-code">{flow.userCode}</p>}
+            {flow.wantsCode && <>
+              <p className="detail">2. Paste the code the page shows:</p>
+              <form className="code-form" onSubmit={(e) => { e.preventDefault(); void act({ action: 'send-code', provider: sub.id, code }).then(() => setCode('')) }}>
+                <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" autoFocus />
+                <button className="primary" disabled={!code.trim()}>Send</button>
+              </form>
+            </>}
+            {flow.checkingCode && <p className="detail"><span className="spinner" /> Checking the code…</p>}
+            {sub.id === 'codex' && flow.url && <p className="detail"><span className="spinner" /> Waiting for you to confirm on the page…</p>}
+            <div className="actions"><button onClick={() => void act({ action: 'cancel-login', provider: sub.id })}>Cancel</button></div>
+          </div>
+        )}
+        {sub.login && sub.login.state === 'failed' && <p className="error-inline">Login failed: {sub.login.error}</p>}
+        {sub.models.length > 0 && (
+          <ul className="tool-chips models" aria-label="Models">
+            {sub.models.map((m) => <li key={m.id} className="model" title={m.name}>{m.id}</li>)}
+          </ul>
+        )}
+      </>}
+    </section>
+  )
+}
+
+export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: () => void }): React.JSX.Element {
+  const [state, setState] = useState<ApiState | null>(null)
+  const [port, setPort] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [showKey, setShowKey] = useState(false)
+
+  useEffect(() => {
+    const off = window.api.onApi(setState)
+    void window.api.getApi().then((s) => { setState(s); setPort(String(s.port)) }).catch((e) => setError(String(e)))
+    return off
+  }, [])
+
+  if (!state) return <section className="card">Loading…</section>
+
+  async function save(patch: Partial<ApiSettings>): Promise<void> {
+    if (!state) return
+    setBusy(true)
+    setError(null)
+    try {
+      const { enabled, sources } = state
+      const result = await window.api.saveApi({ enabled, port: Number(port), sources, ...patch })
+      setState(result.state)
+      setPort(String(result.state.port))
+      if (result.error) setError(result.error)
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setBusy(false) }
+  }
+
+  async function act(action: ApiAction): Promise<void> {
+    setBusy(true)
+    setError(null)
+    if (action.action === 'install') onLogStart()
+    try {
+      const result = await window.api.apiAction(action)
+      setState(result.state)
+      if (result.error) setError(result.error)
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setBusy(false) }
+  }
+
+  const locked = disabled || busy
+  const health = !state.enabled ? 'unknown' : state.listening ? 'ok' : 'down'
+  const example = `curl ${state.baseUrl}/chat/completions \\
+  -H "Authorization: Bearer ${showKey ? state.key : '<key>'}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model": "claude/sonnet", "messages": [{"role": "user", "content": "Hello"}]}'`
+
+  return <>
+    <section className="card api">
+      <header>
+        <span className={`dot ${health}`} />
+        <h2>Local API</h2>
+        <label className="switch" title={state.enabled ? 'Stop the API' : 'Start the API'}>
+          <input type="checkbox" checked={state.enabled} disabled={locked} onChange={(e) => void save({ enabled: e.target.checked })} />
+          <span />
+        </label>
+      </header>
+      <p className="detail">
+        An OpenAI-compatible API on this computer that answers with your Claude, ChatGPT and Gemini subscriptions,
+        through their own command-line tools. It runs while the app runs.
+      </p>
+      <p className="health">{!state.enabled ? 'off' : state.listening ? `listening · ${state.active} running · ${state.served} answered` : 'not running'}</p>
+      {state.error && <p className="error-inline">{state.error}</p>}
+      {state.lastError && <p className="note">Last error: {state.lastError}</p>}
+      <dl className="api-facts">
+        <dt>Base URL</dt>
+        <dd><code>{state.baseUrl}</code> <button className="link" onClick={() => copy(state.baseUrl)}>Copy</button></dd>
+        <dt>API key</dt>
+        <dd>
+          <code>{showKey ? state.key : '•'.repeat(24)}</code>{' '}
+          <button className="link" onClick={() => setShowKey(!showKey)}>{showKey ? 'Hide' : 'Show'}</button>{' '}
+          <button className="link" onClick={() => copy(state.key)}>Copy</button>{' '}
+          <button className="link" disabled={locked} onClick={() => void act({ action: 'regenerate-key' })}>New key</button>
+        </dd>
+        <dt>Port</dt>
+        <dd>
+          <form className="code-form" onSubmit={(e) => { e.preventDefault(); void save({ port: Number(port) }) }}>
+            <input type="number" min={1024} max={65535} value={port} onChange={(e) => setPort(e.target.value)} />
+            <button disabled={locked || Number(port) === state.port}>Save</button>
+          </form>
+        </dd>
+      </dl>
+      <pre className="example">{example}</pre>
+      <p className="detail small">
+        Models are <code>claude/…</code>, <code>codex/…</code> and <code>gemini/…</code> (see <code>GET /v1/models</code>),
+        or just <code>claude</code>, <code>codex</code>, <code>gemini</code> for the tool's default. Text only: no tool calls or images.
+      </p>
+    </section>
+    {error && <p className="error">{error}</p>}
+    {state.subscriptions.map((sub) => (
+      <Subscription key={sub.id} sub={sub} locked={locked}
+        onSource={(source) => void save({ sources: { ...state.sources, [sub.id]: source } })}
+        act={act} />
+    ))}
+  </>
+}
