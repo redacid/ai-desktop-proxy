@@ -283,6 +283,8 @@ export interface ApiState extends ApiSettings {
   /** Why it is not listening (port taken, …). */
   error: string | null
   baseUrl: string
+  /** Swagger UI page of the API (OpenAPI description at /openapi.json). */
+  docsUrl: string
   key: string
   /** Requests being answered right now and since the app started. */
   active: number

@@ -77,6 +77,7 @@ const subscriptionApi = new SubscriptionApi({
   prefs: () => store.settings.api,
   save: (api) => store.update({ api }),
   subscriptions,
+  version: app.getVersion(),
   portOwner: async (port) => {
     const owner = await portOwner(port, run)
     return owner ? `${owner.name} (pid ${owner.pid})` : null

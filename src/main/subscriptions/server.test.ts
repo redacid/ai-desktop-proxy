@@ -88,6 +88,27 @@ describe('ApiServer', () => {
     expect((await post(url, { model: 'gpt-4o', messages: [{ role: 'user', content: 'x' }] })).status).toBe(404)
   })
 
+  it('serves the OpenAPI description and Swagger UI without the key', async () => {
+    const url = await start(async () => ({ text: '', usage: { inputTokens: 0, outputTokens: 0 }, finish: 'stop' }))
+    const root = url.replace(/\/v1$/, '')
+    const spec = await (await fetch(`${root}/openapi.json`)).json() as {
+      openapi: string; servers: { url: string }[]; paths: Record<string, unknown>
+      components: { schemas: { ChatCompletionRequest: { properties: { model: { examples: string[] } } } } }
+    }
+    expect(spec.openapi).toBe('3.1.0')
+    expect(spec.servers[0].url).toBe(url)
+    expect(Object.keys(spec.paths)).toEqual(['/models', '/chat/completions'])
+    expect(spec.components.schemas.ChatCompletionRequest.properties.model.examples).toEqual(['claude', 'claude/sonnet'])
+    const page = await fetch(`${root}/docs`)
+    expect(page.headers.get('content-type')).toContain('text/html')
+    const html = await page.text()
+    expect(html).toContain('swagger-ui-bundle.js')
+    expect(html).toMatch(/integrity="sha384-/)
+    expect(html).toContain('"/openapi.json"')
+    // Everything else still needs the key.
+    expect((await fetch(`${url}/models`)).status).toBe(401)
+  })
+
   it('reports a taken port', async () => {
     await start(async () => ({ text: '', usage: { inputTokens: 0, outputTokens: 0 }, finish: 'stop' }))
     const other = new ApiServer({ key: () => KEY, answer: async () => ({ text: '', usage: { inputTokens: 0, outputTokens: 0 }, finish: 'stop' }), models: async () => [] })
