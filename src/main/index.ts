@@ -13,7 +13,9 @@ import {
   type UserSettings,
   type ToolId,
   type ToolAction,
-  type ToolActionResult
+  type ToolActionResult,
+  type ApiAction,
+  type ApiSettings
 } from '@shared/ipc'
 import { Autostart } from './autostart'
 import { ClaudeCodeAdapter } from './clients/claude-code'
@@ -24,7 +26,11 @@ import { HEADROOM_PACKAGE, HEADROOM_PYTHON, HEADROOM_UNIT, HeadroomService, loca
 import { headroomArgs, headroomEnv, normalizeHeadroomOptions, validateHeadroomOptions } from './compressors/headroom-options'
 import { resourcePath } from './paths'
 import { defaultUnitFile, ProxyManager } from './proxy/manager'
-import { findUv, PortTakenError, userUnitFile } from './proxy/tools'
+import { findUv, portOwner, PortTakenError, userUnitFile, which } from './proxy/tools'
+import { run, runStreaming } from './proxy/exec'
+import { SubscriptionApi, validateApiSettings } from './subscriptions/api'
+import { SUBSCRIPTIONS } from './subscriptions/cli'
+import { Subscriptions } from './subscriptions/logins'
 import { isPortListening } from './proxy-env'
 import { normalizeUrl, validateSettings } from './settings'
 import { clientsStatus, compressorStatus, proxyStatus, StatusMonitor } from './status'
@@ -66,6 +72,16 @@ const proxy = new ProxyManager(() => store.settings, {
 const clients = new ClientManager([new ClaudeCodeAdapter(), new CodexAdapter()], store, undefined, undefined, undefined, (port) =>
   proxy.ownsPort(port)
 )
+const subscriptions = new Subscriptions({ root: join(app.getPath('userData'), 'subscriptions'), home: homedir() })
+const subscriptionApi = new SubscriptionApi({
+  prefs: () => store.settings.api,
+  save: (api) => store.update({ api }),
+  subscriptions,
+  portOwner: async (port) => {
+    const owner = await portOwner(port, run)
+    return owner ? `${owner.name} (pid ${owner.pid})` : null
+  }
+})
 // AppImage: the stable .AppImage path; unpacked: the binary; dev: electron + app dir.
 const autostart = new Autostart(() =>
   process.env.APPIMAGE ? [process.env.APPIMAGE] : app.isPackaged ? [process.execPath] : [process.execPath, app.getAppPath()]
@@ -314,6 +330,59 @@ async function toolAction(id: ToolId, action: ToolAction): Promise<ToolActionRes
   return { ok: result.ok, error: result.error, tools: tools.current }
 }
 
+type ApiResult = { ok: boolean; error?: string; state: Awaited<ReturnType<SubscriptionApi['state']>> }
+
+async function saveApi(input: ApiSettings): Promise<ApiResult> {
+  const { proxyPort, codexPort, headroomUrl } = store.settings
+  const headroomPort = Number(new URL(headroomUrl).port || 80)
+  const invalid = validateApiSettings(input, [
+    { port: proxyPort, what: 'the proxy' }, { port: codexPort, what: 'the Codex listener' }, { port: headroomPort, what: 'headroom' }
+  ])
+  if (invalid) return { ok: false, error: invalid, state: await subscriptionApi.state() }
+  await subscriptionApi.save(input)
+  const state = await subscriptionApi.state()
+  return state.error ? { ok: false, error: state.error, state } : { ok: true, state }
+}
+
+/** Installs a subscription tool with npm into ~/.local, after a confirmation that names the command. */
+async function installSubscriptionTool(id: keyof typeof SUBSCRIPTIONS): Promise<string | null> {
+  if (await subscriptions.program(id)) return null
+  const npm = await which('npm', [join(homedir(), '.local', 'bin')])
+  if (!npm) return 'npm is not installed; install Node.js first'
+  const args = ['install', '--global', '--prefix', join(homedir(), '.local'), SUBSCRIPTIONS[id].npmPackage]
+  const ok = await confirm(`Install ${SUBSCRIPTIONS[id].name}?`,
+    `Runs:\n${npm} ${args.join(' ')}\n\nThe program goes to ~/.local/bin. Log in to it afterwards on the API tab.`, 'Install')
+  if (!ok) return ''
+  installLog(`$ ${npm} ${args.join(' ')}`)
+  const code = await runStreaming(npm, args, installLog)
+  subscriptionApi.invalidate()
+  return code === 0 ? null : `npm exited with code ${code}; see the install log`
+}
+
+async function apiAction(a: ApiAction): Promise<ApiResult> {
+  let error: string | null = null
+  try {
+    if (a.action === 'regenerate-key') {
+      const ok = await confirm('Make a new API key?', 'Programs using the current key stop working until they get the new one.', 'Make new key')
+      if (ok) await subscriptionApi.regenerateKey()
+    } else if (a.action === 'login') await subscriptions.login(a.provider)
+    else if (a.action === 'send-code') subscriptions.sendCode(a.provider, a.code)
+    else if (a.action === 'cancel-login') subscriptions.cancel(a.provider)
+    else if (a.action === 'logout') {
+      const ok = await confirm(`Log ${SUBSCRIPTIONS[a.provider].name} out of the app's login?`,
+        'Only the login the app keeps is removed; your own login of the tool stays.', 'Log out')
+      if (ok) { await subscriptions.logout(a.provider); subscriptionApi.invalidate() }
+    } else if (a.action === 'install') {
+      const result = await exclusive(() => installSubscriptionTool(a.provider))
+      error = result.ok || result.error === undefined ? null : result.error
+    }
+  } catch (err) {
+    error = (err as Error).message
+  }
+  const state = await subscriptionApi.state()
+  return error ? { ok: false, error, state } : { ok: true, state }
+}
+
 async function getSettings(): Promise<UserSettings> {
   const { proxyPort, codexPort, headroomUrl, headroom, autoRepair, checkIntervalSec } = store.settings
   return { proxyPort, codexPort, headroomUrl, headroom, autoRepair, checkIntervalSec, autostart: await autostart.isEnabled() }
@@ -427,6 +496,19 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle(IPC.checkTools, () => tools.refresh(true))
     ipcMain.handle(IPC.toolAction, (_e, id: ToolId, action: ToolAction) => toolAction(id, action))
     tools.on('change', (items) => win?.webContents.send(IPC.toolsChanged, items))
+    ipcMain.handle(IPC.getApi, () => subscriptionApi.state(true))
+    ipcMain.handle(IPC.saveApi, (_e, s: ApiSettings) => saveApi(s))
+    ipcMain.handle(IPC.apiAction, (_e, a: ApiAction) => apiAction(a))
+    let apiPush: NodeJS.Timeout | null = null
+    subscriptionApi.on('change', () => {
+      // Login output arrives in bursts: one update per burst is enough for the tab.
+      if (apiPush) return
+      apiPush = setTimeout(() => {
+        apiPush = null
+        void subscriptionApi.state().then((state) => win?.webContents.send(IPC.apiChanged, state))
+      }, 200)
+    })
+    void subscriptionApi.apply().catch((err) => console.error('Starting the API failed:', err))
 
     tray = new AppTray({
       show: showWindow,
@@ -468,6 +550,7 @@ if (!app.requestSingleInstanceLock()) {
     clients.stop()
     monitor.stop()
     tools.stop()
+    void subscriptionApi.stop()
     appUpdates?.stop()
     tray?.destroy()
   })

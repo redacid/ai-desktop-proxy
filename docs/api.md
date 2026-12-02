@@ -1,0 +1,103 @@
+# Local API
+
+The **API** tab runs an OpenAI-compatible API on this computer. Other programs (scripts, editors, chat apps, anything
+that can talk to the OpenAI API) send requests to it, and the app answers them with your **Claude**, **ChatGPT** or
+**Gemini** subscription instead of a paid API key.
+
+[![API tab: the local API, its key and the three subscriptions](images/api.png)](images/api.png)
+
+## How it works
+
+Each request runs the subscription's own command-line tool once, headless, in an empty folder:
+
+| Model | Tool | Subscription |
+|---|---|---|
+| `claude/…` | Claude Code (`claude -p`) | Claude Pro or Max |
+| `codex/…` | Codex CLI (`codex exec`) | ChatGPT Plus, Pro, Business… |
+| `gemini/…` | Gemini CLI (`gemini`) | Google account (Gemini Code Assist, Google AI plans) |
+
+The tools run without their own tools (no reading or editing files, no shell commands, no web or browser), without
+MCP servers, plugins or extensions, and without saving a session, so they only write a text answer and a prompt cannot
+make them read files from this computer. Codex also runs without your `config.toml`. API keys in the app's environment (`ANTHROPIC_API_KEY`,
+`OPENAI_API_KEY`, `GEMINI_API_KEY`…) are removed, so a request is never billed to an API key by accident. Claude
+Code also runs without your own settings, hooks and plugins (and its `apiKeyHelper`).
+
+Because a tool process starts for every request, an answer takes a few seconds more than a direct API call. Up to
+four requests run at the same time; more wait their turn. Requests count against your subscription's usage limits,
+the same as using the tool yourself.
+
+!!! warning "Provider terms"
+    Subscriptions are meant for personal use through the providers' own apps and tools. The app only runs those
+    official tools, but sending lots of automated requests from other programs through them may still go against a
+    provider's terms or hit its limits. Use it for your own work, not as a shared service.
+
+## Turning it on
+
+1. Open the **API** tab and switch **Local API** on. It listens on `127.0.0.1:8879` (only this computer).
+2. Check that each subscription you want shows **logged in** (see below).
+3. Copy the **Base URL** and the **API key** into the other program.
+
+The API runs while the app runs, in the tray too; quitting the app stops it. Turn it off with the same switch.
+
+## Logins
+
+Each subscription has a **Login** choice:
+
+- **Your own login**: the account you logged in with when you use `claude`, `codex` or `gemini` yourself. Nothing
+  else to do. To change the account, log in with the tool in a terminal. Claude Code logged in with an API key (or an
+  `apiKeyHelper`) is not a subscription and shows **not logged in**.
+- **The app's login**: a separate login the app keeps in `~/.config/ai-desktop-proxy/subscriptions/`, so the API can
+  use another account than your own. Press **Log in**:
+    - **Claude Code**: open the login page, sign in, copy the code the page shows and paste it into the app.
+    - **Codex CLI**: open the login page and enter the code the app shows. The app notices by itself when you are done.
+    - **Gemini CLI**: open the login page, sign in with your Google account and paste the code back.
+
+  **Log out** removes only the app's login; your own login of the tool stays.
+
+A tool that is not installed shows **Install**, which installs it with npm into `~/.local` after a confirmation that
+shows the exact command. It needs Node.js with npm.
+
+## Using it
+
+Base URL `http://127.0.0.1:8879/v1`, key from the tab, sent as `Authorization: Bearer <key>`.
+
+```bash
+curl http://127.0.0.1:8879/v1/chat/completions \
+  -H "Authorization: Bearer $AI_DESKTOP_PROXY_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "claude/sonnet", "messages": [{"role": "user", "content": "Hello"}]}'
+```
+
+With the OpenAI Python library:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8879/v1", api_key="<key from the API tab>")
+reply = client.chat.completions.create(model="codex", messages=[{"role": "user", "content": "Hello"}])
+print(reply.choices[0].message.content)
+```
+
+| Endpoint | What |
+|---|---|
+| `GET /v1/models` | Models of the installed, logged-in subscriptions |
+| `POST /v1/chat/completions` | An answer, at once or streamed (`"stream": true`) |
+
+**Models.** `claude/sonnet`, `claude/opus`, `claude/haiku`; `codex/<model>` for each model Codex lists for your
+account; `gemini/auto`, `gemini/pro`, `gemini/flash`, `gemini/flash-lite`. Just `claude`, `codex` or `gemini` uses
+the tool's default (for Codex, the first model it lists).
+
+**Limits.** Text only: tool (function) calls, images and audio are refused with an error. `temperature`,
+`max_tokens` and similar options are accepted but ignored, because the tools do not take them. Claude Code streams
+its answer as it writes; Codex and Gemini CLI send it in one piece at the end. Token counts come from the tools
+(Gemini CLI reports none).
+
+**Errors** come back in OpenAI's format: `401` for a wrong key or a subscription that is not logged in, `429` when
+its usage limit is reached, `404` for an unknown model, `503` when the tool is not installed, `504` after 10 minutes
+without an answer, `502` for anything else. The tab shows the last error.
+
+## Security
+
+The API listens on `127.0.0.1` only, and every request needs the key, because any program or user on this computer
+can reach the port. **New key** makes a new one; programs using the old key stop working. The key is stored in
+`~/.config/ai-desktop-proxy/state.json`.

@@ -82,6 +82,7 @@ User documentation (`docs/`, published to the site):
 | [docs/interface.md](docs/interface.md) | Screenshots of every tab and what each control does |
 | [docs/user-guide.md](docs/user-guide.md) | Using the app: cards, actions, settings, files, troubleshooting |
 | [docs/tools.md](docs/tools.md) | The optional tools and what their buttons change |
+| [docs/api.md](docs/api.md) | The local API that answers with your Claude, ChatGPT and Gemini subscriptions |
 
 Developer documentation (`docs-dev/`, not published):
 
@@ -95,7 +96,7 @@ Developer documentation (`docs-dev/`, not published):
 
 ## Status
 
-Done: Claude Code and Codex clients, Overview drawn as the live request path with its fallbacks, step-by-step "Check now", mitmproxy service with headroom fallback, headroom service with its options in Settings,
+Done: Claude Code and Codex clients, a local OpenAI-compatible API that answers with Claude, ChatGPT and Gemini subscriptions through their CLIs, Overview drawn as the live request path with its fallbacks, step-by-step "Check now", mitmproxy service with headroom fallback, headroom service with its options in Settings,
 statistics with expandable recent requests, approved tool installation/update checks and RTK client connections, settings,
 start at login. Illustrated documentation builds into GitHub Pages on release. GitHub CI validates every push; version tags publish deb/rpm releases. Not yet: package installation smoke tests, Cursor client, macOS.
 Planned headroom improvements: diagnostics, quotas, detailed savings, CCR inspection and tuning; see [the roadmap](docs-dev/roadmap.md).

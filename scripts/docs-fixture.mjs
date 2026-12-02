@@ -56,3 +56,19 @@ fixture.tools = [
       { label: 'cost, 2026-11-01', value: '$14.75' }],
       daily: [9, 12, 15, 11, 18, 14, 10, 16, 13, 17, 12, 15, 11, 14].map((v, i) => ({ day: `2026-10-${String(18 + i).padStart(2, '0')}`, value: v * 1e6 })) } })
 ]
+const sub = (id, name, extra = {}) => ({ id, name, program: `/home/me/.local/bin/${id}`, version: null, source: 'existing',
+  loggedIn: true, account: null, login: null, models: [], install: null, ...extra })
+fixture.api = {
+  enabled: true, port: 8879, key: 'adp-demo-key-not-a-real-one', listening: true, error: null,
+  baseUrl: 'http://127.0.0.1:8879/v1', active: 1, served: 42, lastError: null,
+  sources: { claude: 'app', codex: 'existing', gemini: 'existing' },
+  subscriptions: [
+    sub('claude', 'Claude Code', { version: '2.1.306 (Claude Code)', source: 'app', loggedIn: false,
+      login: { state: 'running', url: 'https://claude.ai/oauth/authorize?code=true&client_id=demo', wantsCode: true, checkingCode: false,
+        userCode: null, output: '', error: null },
+      models: [{ id: 'claude/sonnet', name: 'Claude Sonnet (latest)' }, { id: 'claude/opus', name: 'Claude Opus (latest)' }, { id: 'claude/haiku', name: 'Claude Haiku (latest)' }] }),
+    sub('codex', 'Codex CLI', { version: 'codex-cli 0.163.0', account: 'Logged in using ChatGPT',
+      models: [{ id: 'codex/gpt-6.1-terra', name: 'GPT-6.1 Terra' }, { id: 'codex/gpt-6.1-sol', name: 'GPT-6.1 Sol' }, { id: 'codex/gpt-6-luna', name: 'GPT-6 Luna' }] }),
+    sub('gemini', 'Gemini CLI', { program: null, loggedIn: false, install: 'npm install --global --prefix /home/me/.local @google/gemini-cli' })
+  ]
+}

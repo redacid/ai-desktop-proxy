@@ -16,6 +16,7 @@ nav:
   - Interface tour: interface.md
   - User guide: user-guide.md
   - Tools: tools.md
+  - Local API: api.md
 theme:
   name: mkdocs
   color_mode: auto

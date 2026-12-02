@@ -81,6 +81,10 @@ port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is invo
 | `compressors/headroom-service.ts` | `HeadroomService`: install/run headroom as a user service, external detection |
 | `compressors/headroom-options.ts` | headroom options: defaults, validation, mapping to `headroom proxy` flags and service environment, argument splitting |
 | `integrations/tools.ts` | Independent tool detection, durable update-check cadence, reviewable action plans, native plugin/RTK setup and verified RTK downloads; tool stats (`rtk gain` JSON; Ponytail's band ledger, or its `ponytail-gain` benchmark; Chisle's compress stats); client plugins (`PLUGINS`) uvx-run MCP servers (`MCP_SERVERS`) and npx-run ones (`NPX_SERVERS`: Context7, Codebase Memory) as tables; ccusage runs in the background with the pin from `ccusage.json` and its report is cached for 10 minutes |
+| `subscriptions/cli.ts` | Headless runs of Claude Code (`-p`, stream-json), Codex CLI (`exec --json`) and Gemini CLI (`--output-format json`): argument building, transcript of a chat, output parsing, error kinds (login, limit, missing, timeout), API keys stripped from the environment |
+| `subscriptions/logins.ts` | `Subscriptions`: per tool installed/version/login state and models (`codex debug models`), and the app's own logins in `<userData>/subscriptions/<id>` (link + pasted code; Gemini in a pseudo-terminal through Python's `pty`) |
+| `subscriptions/server.ts` | `ApiServer`: OpenAI-compatible `/v1/models` and `/v1/chat/completions` (JSON and SSE) on 127.0.0.1 with a bearer key, at most four tool processes at once |
+| `subscriptions/api.ts` | `SubscriptionApi`: settings (`api` in `state.json`), start/stop, key, cached subscription checks for the API tab |
 | `status.ts` | `StatusMonitor` (polling, combined health; `refresh(onStep)` reports each component for a manual check) and the status-line functions for each card |
 | `store.ts` | `AppStore`: `state.json` with settings and per-client `{ enabled, applied }` |
 | `settings.ts` | Validation of user settings |
@@ -108,6 +112,8 @@ it is defined there.
 | `tools:get`, `tools:check` | invoke | → `ToolInfo[]` (cached state / forced registry and installation check) |
 | `tools:action` | invoke | `(ToolId, ToolAction)` → `ToolActionResult`, after a native confirmation |
 | `tools:changed` | main → renderer | `ToolInfo[]` after a check or action |
+| `api:get`, `api:save`, `api:action` | invoke | → `ApiState`; `ApiSettings`; `ApiAction` (login, send-code, cancel-login, logout, install, regenerate-key) |
+| `api:changed` | main → renderer | `ApiState` when the server, a request or a login moves on (at most every 200 ms) |
 
 The Overview's request-path diagram is renderer-only: `renderer/src/routes.ts` derives each client's route
 (compressed, uncompressed through the proxy, direct) from `AppStatus` and, with `clientTools`, which tools are active
@@ -120,6 +126,27 @@ loop that moves an SVG dot and toggles a `visiting` class on the cards; it stops
 Recent requests travel with `AppStatus.stats.recent` as metrics only; bodies are fetched on demand through
 `compressor:request-detail`, because they can be large and are only kept when headroom runs with `--log-messages`.
 The renderer turns messages into readable text in `src/renderer/src/messages.ts` (pure, unit tested).
+
+## Local API
+
+The API is the one network listener that runs inside the app, not as a systemd unit: it only serves while the app
+runs, and nothing points at it automatically, so quitting cannot strand a client. It binds `127.0.0.1` and checks a
+bearer key with a constant-time compare, because any local user can connect to the port.
+
+Each request spawns the subscription's CLI in a fresh temporary directory with the API keys of all three providers
+removed from its environment, so it answers from the subscription it is logged in with. Claude Code also gets
+`--setting-sources project`: the user's settings would otherwise add their hooks, plugins, proxy environment and
+`apiKeyHelper` (which turns a subscription request into an API-key one). Codex gets `--ignore-user-config`, a
+read-only sandbox and `--disable` for every tool feature (`shell_tool`, `unified_exec`, `view_image`, apps, plugins,
+browsers); Gemini gets `--extensions none` and a temporary `GEMINI_CLI_SYSTEM_SETTINGS_PATH` file that excludes all
+its built-in tools and MCP servers. Without that, a prompt sent to the API could make the tool read local files and
+return them. Model names must match `MODEL_NAME` and go as one `--model=<name>` argument, so a caller cannot slip an
+option in. Codex and Gemini keep their own system prompt, so ours is prepended to the request. A closed HTTP connection aborts the request and kills the tool.
+
+"Your own login" leaves `CLAUDE_CONFIG_DIR`/`CODEX_HOME`/`GEMINI_CLI_HOME` alone; "the app's login" points them at
+`<userData>/subscriptions/<id>`. The app never logs the user's own tool login in or out, and writes Gemini's
+`security.auth.selectedType` only in its own folder. Installing a missing CLI runs `npm install --global --prefix
+~/.local <package>` after a confirmation naming the command, inside `exclusive`.
 
 ## Client state machine
 
@@ -207,6 +234,7 @@ only read, in `rename.ts`, to carry an installation over:
   "headroom": { "mode": "cache", "rpm": null, "logMessages": false, "extraArgs": "", "…": "see HeadroomOptions" },
   "autoRepair": true,
   "checkIntervalSec": 60,
+  "api": { "enabled": true, "port": 8879, "key": "adp-…", "sources": { "claude": "existing", "codex": "app", "gemini": "existing" } },
   "clients": {
     "claude-code": {
       "enabled": true,

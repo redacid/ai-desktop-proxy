@@ -236,6 +236,61 @@ export interface CheckProgress {
   detail?: string
 }
 
+/** A subscription whose command-line tool answers the local API. */
+export type SubscriptionId = 'claude' | 'codex' | 'gemini'
+/** existing = the tool's own login (~/.claude, ~/.codex, ~/.gemini); app = a separate login the app keeps. */
+export type LoginSource = 'existing' | 'app'
+
+/** A login going on through the tool: the link to open and whether it waits for a pasted code. */
+export interface LoginFlow {
+  state: 'running' | 'done' | 'failed' | 'cancelled'
+  url: string | null
+  /** The page shows a code to paste back (Claude Code, Gemini CLI); Codex notices by itself. */
+  wantsCode: boolean
+  checkingCode: boolean
+  /** Codex's one-time code to enter on its page. */
+  userCode: string | null
+  output: string
+  error: string | null
+}
+
+export interface SubscriptionInfo {
+  id: SubscriptionId
+  name: string
+  /** Program on PATH or in ~/.local/bin; null = not installed. */
+  program: string | null
+  version: string | null
+  source: LoginSource
+  /** null = could not tell */
+  loggedIn: boolean | null
+  account: string | null
+  login: LoginFlow | null
+  /** Model ids the API accepts for it, e.g. "claude/sonnet". */
+  models: { id: string; name: string }[]
+  /** How to install the tool when it is missing (shown in the confirmation). */
+  install: string | null
+}
+
+export interface ApiSettings {
+  enabled: boolean
+  port: number
+  sources: Record<SubscriptionId, LoginSource>
+}
+
+export interface ApiState extends ApiSettings {
+  /** The server accepts connections on 127.0.0.1:port. */
+  listening: boolean
+  /** Why it is not listening (port taken, …). */
+  error: string | null
+  baseUrl: string
+  key: string
+  /** Requests being answered right now and since the app started. */
+  active: number
+  served: number
+  lastError: string | null
+  subscriptions: SubscriptionInfo[]
+}
+
 export const IPC = {
   getUpdate: 'update:get',
   updateAction: 'update:action',
@@ -257,8 +312,18 @@ export const IPC = {
   getTools: 'tools:get',
   checkTools: 'tools:check',
   toolAction: 'tools:action',
-  toolsChanged: 'tools:changed'
+  toolsChanged: 'tools:changed',
+  getApi: 'api:get',
+  saveApi: 'api:save',
+  apiAction: 'api:action',
+  apiChanged: 'api:changed'
 } as const
+
+/** What the API tab can ask for; `provider` is required for all but regenerate-key. */
+export type ApiAction =
+  | { action: 'regenerate-key' }
+  | { action: 'login' | 'cancel-login' | 'logout' | 'install'; provider: SubscriptionId }
+  | { action: 'send-code'; provider: SubscriptionId; code: string }
 
 export interface Api {
   getUpdate(): Promise<AppUpdateState>
@@ -282,6 +347,10 @@ export interface Api {
   onStatus(listener: (status: AppStatus) => void): () => void
   onCheckProgress(listener: (progress: CheckProgress) => void): () => void
   onInstallLog(listener: (line: string) => void): () => void
+  getApi(): Promise<ApiState>
+  saveApi(settings: ApiSettings): Promise<{ ok: boolean; error?: string; state: ApiState }>
+  apiAction(action: ApiAction): Promise<{ ok: boolean; error?: string; state: ApiState }>
+  onApi(listener: (state: ApiState) => void): () => void
 }
 
 export interface UpdatePreferences { autoCheck: boolean; autoDownload: boolean }

@@ -1,0 +1,96 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { CliError } from './cli'
+import { ApiServer, parseModel, readMessages, type AnswerFn } from './server'
+
+const KEY = 'adp-test-key'
+let server: ApiServer | null = null
+
+async function start(answer: AnswerFn): Promise<string> {
+  server = new ApiServer({ key: () => KEY, answer, models: async () => [{ id: 'claude', owner: 'claude' }, { id: 'claude/sonnet', owner: 'claude' }] })
+  await server.start(0)
+  return `http://127.0.0.1:${server.port}/v1`
+}
+
+const post = (url: string, body: unknown, key = KEY): Promise<Response> =>
+  fetch(`${url}/chat/completions`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+
+afterEach(async () => {
+  await server?.stop()
+  server = null
+})
+
+describe('parseModel and readMessages', () => {
+  it('splits subscription and model', () => {
+    expect(parseModel('codex/gpt-6.1-terra')).toEqual({ id: 'codex', model: 'gpt-6.1-terra' })
+    expect(parseModel('gemini')).toEqual({ id: 'gemini', model: '' })
+    expect(parseModel('gpt-4o')).toBeNull()
+    expect(parseModel('claude/--tools=Bash')).toBeNull()
+  })
+  it('accepts text parts and refuses tools and images', () => {
+    expect(readMessages({ messages: [{ role: 'user', content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }] }] }))
+      .toEqual([{ role: 'user', content: 'ab' }])
+    expect(readMessages({ messages: [{ role: 'user', content: 'a' }], tools: [{}] })).toMatch(/not supported/)
+    expect(readMessages({ messages: [{ role: 'user', content: [{ type: 'image_url' }] }] })).toMatch(/only text/)
+    expect(readMessages({ messages: [{ role: 'system', content: 'x' }] })).toMatch(/user message/)
+  })
+})
+
+describe('ApiServer', () => {
+  it('refuses requests without the key', async () => {
+    const url = await start(async () => ({ text: '', usage: { inputTokens: 0, outputTokens: 0 }, finish: 'stop' }))
+    expect((await fetch(`${url}/models`)).status).toBe(401)
+    expect((await post(url, {}, 'wrong')).status).toBe(401)
+  })
+
+  it('lists models', async () => {
+    const url = await start(async () => ({ text: '', usage: { inputTokens: 0, outputTokens: 0 }, finish: 'stop' }))
+    const res = await fetch(`${url}/models`, { headers: { authorization: `Bearer ${KEY}` } })
+    expect((await res.json() as { data: { id: string }[] }).data.map((m) => m.id)).toEqual(['claude', 'claude/sonnet'])
+  })
+
+  it('answers a chat completion with the chosen subscription and model', async () => {
+    const asked: unknown[] = []
+    const url = await start(async (id, model, messages) => {
+      asked.push({ id, model, messages })
+      return { text: 'pong', usage: { inputTokens: 5, outputTokens: 1 }, finish: 'stop' }
+    })
+    const res = await post(url, { model: 'claude/sonnet', messages: [{ role: 'user', content: 'ping' }] })
+    const body = await res.json() as { choices: { message: { content: string } }[]; usage: { total_tokens: number } }
+    expect(res.status).toBe(200)
+    expect(body.choices[0].message.content).toBe('pong')
+    expect(body.usage.total_tokens).toBe(6)
+    expect(asked).toEqual([{ id: 'claude', model: 'sonnet', messages: [{ role: 'user', content: 'ping' }] }])
+    expect(server!.served).toBe(1)
+  })
+
+  it('streams server-sent events', async () => {
+    const url = await start(async (_id, _model, _messages, onDelta) => {
+      onDelta('po')
+      onDelta('ng')
+      return { text: 'pong', usage: { inputTokens: 1, outputTokens: 1 }, finish: 'stop' }
+    })
+    const res = await post(url, { model: 'claude', stream: true, stream_options: { include_usage: true }, messages: [{ role: 'user', content: 'ping' }] })
+    expect(res.headers.get('content-type')).toBe('text/event-stream')
+    const events = (await res.text()).split('\n\n').filter(Boolean).map((e) => e.replace(/^data: /, ''))
+    expect(events[events.length - 1]).toBe('[DONE]')
+    const chunks = events.slice(0, -1).map((e) => JSON.parse(e) as { choices: { delta: { content?: string }; finish_reason: string | null }[]; usage?: unknown })
+    expect(chunks.flatMap((c) => c.choices.map((x) => x.delta.content ?? '')).join('')).toBe('pong')
+    expect(chunks.some((c) => c.choices[0]?.finish_reason === 'stop')).toBe(true)
+    expect(chunks[chunks.length - 1].usage).toBeTruthy()
+  })
+
+  it('maps tool errors to HTTP errors', async () => {
+    const url = await start(async () => { throw new CliError('Codex CLI: usage limit reached', 'limit') })
+    const res = await post(url, { model: 'codex', messages: [{ role: 'user', content: 'ping' }] })
+    expect(res.status).toBe(429)
+    expect((await res.json() as { error: { message: string } }).error.message).toContain('usage limit')
+    expect(server!.lastError).toContain('usage limit')
+    expect((await post(url, { model: 'gpt-4o', messages: [{ role: 'user', content: 'x' }] })).status).toBe(404)
+  })
+
+  it('reports a taken port', async () => {
+    await start(async () => ({ text: '', usage: { inputTokens: 0, outputTokens: 0 }, finish: 'stop' }))
+    const other = new ApiServer({ key: () => KEY, answer: async () => ({ text: '', usage: { inputTokens: 0, outputTokens: 0 }, finish: 'stop' }), models: async () => [] })
+    await expect(other.start(server!.port!)).rejects.toMatchObject({ code: 'EADDRINUSE' })
+  })
+})

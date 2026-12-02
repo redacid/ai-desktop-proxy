@@ -17,6 +17,7 @@ import { Flow } from './Flow'
 import { clientKey, clientTools, flowState, PROVIDER_HOSTS, ROUTE_LABEL } from './routes'
 import { HeadroomSettings } from './HeadroomSettings'
 import { RecentRequests } from './RecentRequests'
+import { Api } from './Api'
 import { Tools } from './Tools'
 
 const int = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
@@ -276,8 +277,8 @@ function Stats({ stats }: { stats: CompressorStats }): React.JSX.Element {
   )
 }
 
-type Tab = 'overview' | 'savings' | 'tools' | 'settings'
-const TABS: [Tab, string][] = [['overview', 'Overview'], ['savings', 'Savings'], ['tools', 'Tools'], ['settings', 'Settings']]
+type Tab = 'overview' | 'savings' | 'tools' | 'api' | 'settings'
+const TABS: [Tab, string][] = [['overview', 'Overview'], ['savings', 'Savings'], ['tools', 'Tools'], ['api', 'API'], ['settings', 'Settings']]
 
 const SUMMARY: Record<AppStatus['overall'], string> = {
   ok: 'Everything is running. Routed clients go through the local compressor.',
@@ -291,6 +292,7 @@ const ICONS: Record<Tab, string> = {
   overview: 'M3 12h4l3-8 4 16 3-8h4',
   savings: 'M3 3v18h18M8 17v-5M13 17V8M18 17v-9',
   tools: 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z',
+  api: 'M8 6l-6 6 6 6M16 6l6 6-6 6M14 4l-4 16',
   settings: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'
 }
 const TabIcon = ({ tab }: { tab: Tab }): React.JSX.Element => (
@@ -437,6 +439,9 @@ export function App(): React.JSX.Element {
       <div hidden={tab !== 'tools'}>
         <Tools disabled={busy || toolBusy || busyAction !== null} onBusy={setToolBusy} onLogStart={() => { setInstallLog([]) }}
           headroom={{ status: status.compressor, stats: status.stats }} />
+      </div>
+      <div hidden={tab !== 'api'}>
+        <Api disabled={busy || toolBusy || busyAction !== null} onLogStart={() => { setInstallLog([]) }} />
       </div>
       {installLog.length > 0 && (
         <section className="card install">

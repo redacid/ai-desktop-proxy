@@ -1,0 +1,137 @@
+import { EventEmitter } from 'node:events'
+import type { ApiSettings, ApiState, LoginSource, SubscriptionId, SubscriptionInfo } from '@shared/ipc'
+import type { ApiPrefs } from '../store'
+import { ask, SUBSCRIPTION_IDS } from './cli'
+import type { Subscriptions } from './logins'
+import { ApiServer, newKey } from './server'
+
+/** How long a subscription check (versions, logins, Codex's models) stays fresh. */
+const INFO_TTL_MS = 60_000
+
+/** Checks the API settings from the API tab; returns an error message or null. */
+export function validateApiSettings(s: ApiSettings, taken: { port: number; what: string }[]): string | null {
+  if (!Number.isInteger(s.port) || s.port < 1024 || s.port > 65535) return 'API port must be a whole number from 1024 to 65535'
+  const clash = taken.find((t) => t.port === s.port)
+  if (clash) return `the API port is already used by ${clash.what}`
+  for (const id of SUBSCRIPTION_IDS) {
+    if (!['existing', 'app'].includes(s.sources?.[id])) return `unknown login choice for ${id}`
+  }
+  return null
+}
+
+export interface SubscriptionApiDeps {
+  prefs: () => ApiPrefs
+  save: (prefs: ApiPrefs) => Promise<void>
+  subscriptions: Subscriptions
+  /** Why the port is taken (the process holding it), for the error shown on the tab. */
+  portOwner: (port: number) => Promise<string | null>
+}
+
+/** The API server, its settings and the subscriptions behind it, as one piece for the main process. */
+export class SubscriptionApi extends EventEmitter {
+  readonly server: ApiServer
+  private error: string | null = null
+  private infos: { at: number; sources: string; list: SubscriptionInfo[] } | null = null
+
+  constructor(private readonly deps: SubscriptionApiDeps) {
+    super()
+    this.server = new ApiServer({
+      key: () => this.deps.prefs().key,
+      models: async () => (await this.subscriptionInfos()).flatMap((s) =>
+        s.program && s.loggedIn !== false ? [{ id: s.id, owner: s.id }, ...s.models.map((m) => ({ id: m.id, owner: s.id }))] : []),
+      answer: async (id, model, messages, onDelta, signal) => {
+        const program = await this.deps.subscriptions.program(id)
+        if (!program) throw new Error(`${id} is not installed`)
+        const source = this.deps.prefs().sources[id]
+        return ask(id, {
+          program, model: model || (await this.defaultModel(id)), messages, onDelta, signal,
+          env: await this.deps.subscriptions.environment(id, source)
+        })
+      }
+    })
+    this.server.on('change', () => this.emit('change'))
+    this.deps.subscriptions.onChange = (finished) => {
+      if (finished) this.infos = null
+      this.emit('change')
+    }
+  }
+
+  /** Codex's default in its config may be one a ChatGPT login cannot use: take the first it lists. */
+  private async defaultModel(id: SubscriptionId): Promise<string> {
+    if (id !== 'codex') return ''
+    const info = (await this.subscriptionInfos()).find((s) => s.id === id)
+    return info?.models[0]?.id.split('/').slice(1).join('/') ?? ''
+  }
+
+  private async subscriptionInfos(force = false): Promise<SubscriptionInfo[]> {
+    const sources = JSON.stringify(this.deps.prefs().sources)
+    if (!force && this.infos && this.infos.sources === sources && Date.now() - this.infos.at < INFO_TTL_MS) {
+      // Logins going on change faster than the cache: take them fresh.
+      return this.infos.list.map((s) => ({ ...s, login: this.deps.subscriptions.flow(s.id) }))
+    }
+    const list = await this.deps.subscriptions.all(this.deps.prefs().sources)
+    this.infos = { at: Date.now(), sources, list }
+    return list
+  }
+
+  async state(force = false): Promise<ApiState> {
+    const { key, ...prefs } = this.deps.prefs()
+    return {
+      ...prefs,
+      key,
+      listening: this.server.listening,
+      error: this.error,
+      baseUrl: `http://127.0.0.1:${prefs.port}/v1`,
+      active: this.server.active,
+      served: this.server.served,
+      lastError: this.server.lastError,
+      subscriptions: await this.subscriptionInfos(force)
+    }
+  }
+
+  /** Starts or stops the server to match the settings; a key is made on first use. */
+  async apply(): Promise<void> {
+    const prefs = this.deps.prefs()
+    if (!prefs.key) await this.deps.save({ ...prefs, key: newKey() })
+    this.error = null
+    if (!prefs.enabled) {
+      await this.server.stop()
+      return
+    }
+    try {
+      await this.server.start(prefs.port)
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      const owner = code === 'EADDRINUSE' ? await this.deps.portOwner(prefs.port).catch(() => null) : null
+      this.error = code === 'EADDRINUSE'
+        ? `port ${prefs.port} is taken${owner ? ` by ${owner}` : ''}; choose another port`
+        : (err as Error).message
+    }
+    this.emit('change')
+  }
+
+  async save(settings: ApiSettings): Promise<void> {
+    const prefs = this.deps.prefs()
+    const sources = Object.fromEntries(SUBSCRIPTION_IDS.map((id) => [id, settings.sources[id]])) as Record<SubscriptionId, LoginSource>
+    await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources })
+    this.infos = null
+    if (prefs.enabled !== settings.enabled || prefs.port !== settings.port || (settings.enabled && !this.server.listening)) await this.apply()
+    else this.emit('change')
+  }
+
+  /** Forgets cached checks, e.g. after a logout or an install. */
+  invalidate(): void {
+    this.infos = null
+    this.emit('change')
+  }
+
+  async regenerateKey(): Promise<void> {
+    await this.deps.save({ ...this.deps.prefs(), key: newKey() })
+    this.emit('change')
+  }
+
+  async stop(): Promise<void> {
+    this.deps.subscriptions.stopAll()
+    await this.server.stop()
+  }
+}
