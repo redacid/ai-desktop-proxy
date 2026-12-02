@@ -22,6 +22,10 @@ make them read files from this computer. Codex also runs without your `config.to
 `OPENAI_API_KEY`, `GEMINI_API_KEY`…) are removed, so a request is never billed to an API key by accident. Claude
 Code also runs without your own settings, hooks and plugins (and its `apiKeyHelper`).
 
+While the app's proxy is running, requests go through it like your own Claude Code and Codex runs do, so they show in
+its traffic and get the same handling as your own runs: Claude Code and Gemini CLI through the HTTPS proxy, Codex through its
+listener. When the proxy is stopped, they go straight to the provider.
+
 Because a tool process starts for every request, an answer takes a few seconds more than a direct API call. Up to
 four requests run at the same time; more wait their turn. Requests count against your subscription's usage limits,
 the same as using the tool yourself.

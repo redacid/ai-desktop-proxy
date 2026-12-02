@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import type { ApiSettings, ApiState, LoginSource, SubscriptionId, SubscriptionInfo } from '@shared/ipc'
+import type { ProxyEnv } from '../proxy-env'
 import type { ApiPrefs } from '../store'
 import { ask, SUBSCRIPTION_IDS } from './cli'
 import type { Subscriptions } from './logins'
@@ -26,6 +27,8 @@ export interface SubscriptionApiDeps {
   /** Why the port is taken (the process holding it), for the error shown on the tab. */
   portOwner: (port: number) => Promise<string | null>
   version?: string
+  /** Our proxy's route for this tool when the proxy is up, or null to go direct. */
+  route?: (id: SubscriptionId) => Promise<ProxyEnv | null>
 }
 
 /** The API server, its settings and the subscriptions behind it, as one piece for the main process. */
@@ -47,7 +50,8 @@ export class SubscriptionApi extends EventEmitter {
         const source = this.deps.prefs().sources[id]
         return ask(id, {
           program, model: model || (await this.defaultModel(id)), messages, onDelta, signal,
-          env: await this.deps.subscriptions.environment(id, source)
+          env: await this.deps.subscriptions.environment(id, source),
+          proxy: (await this.deps.route?.(id)) ?? null
         })
       }
     })
