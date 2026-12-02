@@ -93,7 +93,8 @@ Press **Authorize**, paste the API key, then **Try it out** on an endpoint to se
 
 `http://127.0.0.1:8879/openapi.json` is the same description as OpenAPI 3.1 JSON. Import it into Postman, Insomnia
 or Bruno, or generate a client from it. These two pages work without the key, since they contain no secrets; the
-endpoints themselves still need it. The Swagger UI page loads its scripts from jsDelivr (pinned version,
+endpoints themselves still need it. Without the key, `openapi.json` shows example model names; with it (as
+Swagger UI sends once you authorize), the models you can use right now. The Swagger UI page loads its scripts from jsDelivr (pinned version,
 integrity-checked), so it needs internet access; `openapi.json` does not.
 
 **Models.** `claude/sonnet`, `claude/opus`, `claude/haiku`; `codex/<model>` for each model Codex lists for your
@@ -112,5 +113,6 @@ without an answer, `502` for anything else. The tab shows the last error.
 ## Security
 
 The API listens on `127.0.0.1` only, and every request needs the key, because any program or user on this computer
-can reach the port. **New key** makes a new one; programs using the old key stop working. The key is stored in
+can reach the port. Requests must be addressed to `127.0.0.1`, `localhost` or `[::1]` with the API's port; others
+get `421`, so a web page cannot reach the API by pointing its own domain at this computer. **New key** makes a new one; programs using the old key stop working. The key is stored in
 `~/.config/ai-desktop-proxy/state.json`.
