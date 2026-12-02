@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.8 — 2026-12-02
+
+Changes since 0.2.7.
+
+- Serve Swagger UI and an OpenAPI description for the local API (#11) (3cf1074)
+
 ## 0.2.7 — 2026-12-02
 
 Changes since 0.2.6.
