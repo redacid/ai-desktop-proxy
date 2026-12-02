@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.7 — 2026-12-02
+
+Changes since 0.2.6.
+
+- Add a local API that answers with AI subscriptions (#10) (71f37e0)
+
 ## 0.2.6 — 2026-11-04
 
 Changes since 0.2.5.
