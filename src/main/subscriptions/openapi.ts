@@ -19,8 +19,9 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
       title: 'AI Desktop Proxy local API',
       version,
       description: 'OpenAI-compatible API on this computer. Each request is answered by a subscription\'s own command-line tool '
-        + '(Claude Code, Codex CLI, Gemini CLI) with the account it is logged in with. Text only: tool calls and images are refused; '
-        + 'sampling options such as `temperature` and `max_tokens` are accepted and ignored.',
+        + '(Claude Code, Codex CLI, Gemini CLI) with the account it is logged in with. Text only (images are refused). '
+        + 'Function calling (`tools`) works with `claude` and `codex` models. '
+        + 'Sampling options such as `temperature` and `max_tokens` are accepted and ignored.',
       license: { name: 'MIT', url: 'https://github.com/redacid/ai-desktop-proxy/blob/main/LICENSE' }
     },
     externalDocs: { description: 'User guide', url: 'https://redacid.github.io/ai-desktop-proxy/api/' },
@@ -42,7 +43,11 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
           operationId: 'createChatCompletion',
           summary: 'Answer a conversation',
           description: 'With `stream: true` the answer comes as server-sent events (`chat.completion.chunk` objects, then `data: [DONE]`). '
-            + 'Claude Code streams as it writes; Codex CLI and Gemini CLI send the whole answer at the end.',
+            + 'Claude Code streams as it writes; Codex CLI and Gemini CLI send the whole answer at the end.\n\n'
+            + 'With `tools` (claude and codex models), a model that calls a function ends its answer with `finish_reason: "tool_calls"`. '
+            + 'Run the functions and send the conversation again with the assistant message and one `role: "tool"` message per call '
+            + '(its `tool_call_id`); the same tool process carries on. Results not sent within 10 minutes end the session, and the '
+            + 'next request starts a new one from the whole conversation.',
           requestBody: {
             required: true,
             content: {
@@ -96,7 +101,9 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
           type: 'object',
           required: ['role'],
           properties: {
-            role: { type: 'string', enum: ['system', 'developer', 'user', 'assistant'] },
+            role: { type: 'string', enum: ['system', 'developer', 'user', 'assistant', 'tool'] },
+            tool_calls: { type: 'array', description: 'Assistant messages: the calls it made', items: { $ref: '#/components/schemas/ToolCall' } },
+            tool_call_id: { type: 'string', description: 'Tool messages: the call this is the result of' },
             content: {
               oneOf: [
                 { type: 'string' },
@@ -117,9 +124,39 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
             },
             messages: { type: 'array', minItems: 1, items: { $ref: '#/components/schemas/Message' } },
             stream: { type: 'boolean', default: false },
-            stream_options: { type: 'object', properties: { include_usage: { type: 'boolean' } } }
+            stream_options: { type: 'object', properties: { include_usage: { type: 'boolean' } } },
+            tools: {
+              type: 'array',
+              description: 'Functions the model may call (claude and codex models only)',
+              items: {
+                type: 'object',
+                required: ['type', 'function'],
+                properties: {
+                  type: { const: 'function' },
+                  function: {
+                    type: 'object',
+                    required: ['name'],
+                    properties: {
+                      name: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$' },
+                      description: { type: 'string' },
+                      parameters: { type: 'object', description: 'JSON Schema of the arguments' }
+                    }
+                  }
+                }
+              }
+            },
+            tool_choice: { description: '`"none"` offers no functions; other values are accepted and ignored' }
           },
           additionalProperties: true
+        },
+        ToolCall: {
+          type: 'object',
+          required: ['id', 'type', 'function'],
+          properties: {
+            id: { type: 'string' },
+            type: { const: 'function' },
+            function: { type: 'object', properties: { name: { type: 'string' }, arguments: { type: 'string', description: 'JSON' } } }
+          }
         },
         Usage: {
           type: 'object',
@@ -139,8 +176,15 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
                 type: 'object',
                 properties: {
                   index: { type: 'integer' },
-                  message: { type: 'object', properties: { role: { const: 'assistant' }, content: { type: 'string' } } },
-                  finish_reason: { type: 'string', enum: ['stop', 'length'] }
+                  message: {
+                    type: 'object',
+                    properties: {
+                      role: { const: 'assistant' },
+                      content: { type: ['string', 'null'] },
+                      tool_calls: { type: 'array', items: { $ref: '#/components/schemas/ToolCall' } }
+                    }
+                  },
+                  finish_reason: { type: 'string', enum: ['stop', 'length', 'tool_calls'] }
                 }
               }
             },

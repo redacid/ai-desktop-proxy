@@ -84,6 +84,7 @@ port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is invo
 | `subscriptions/cli.ts` | Headless runs of Claude Code (`-p`, stream-json), Codex CLI (`exec --json`) and Gemini CLI (`--output-format json`): argument building, transcript of a chat, output parsing, error kinds (login, limit, missing, timeout), API keys stripped from the environment |
 | `subscriptions/logins.ts` | `Subscriptions`: per tool installed/version/login state and models (`codex debug models`), and the app's own logins in `<userData>/subscriptions/<id>` (link + pasted code; Gemini in a pseudo-terminal through Python's `pty`) |
 | `subscriptions/server.ts` | `ApiServer`: OpenAI-compatible `/v1/models` and `/v1/chat/completions` (JSON and SSE) on 127.0.0.1 with a bearer key, at most four tool processes at once; `/docs` and `/openapi.json` without the key (live models in the spec only with it); every request must carry a `Host` of 127.0.0.1, localhost or [::1] on our port, against DNS rebinding |
+| `subscriptions/bridge.ts` | `ToolBridge`: function calling (`tools`) through an MCP server per tool process at `/mcp/<token>`; holds the model's calls until the caller sends their results, stops idle sessions |
 | `subscriptions/openapi.ts` | OpenAPI 3.1 description (current models as `model` examples) and the Swagger UI page, which loads swagger-ui-dist from jsDelivr pinned with SRI hashes |
 | `subscriptions/api.ts` | `SubscriptionApi`: settings (`api` in `state.json`), start/stop, key, cached subscription checks for the API tab |
 | `status.ts` | `StatusMonitor` (polling, combined health; `refresh(onStep)` reports each component for a manual check) and the status-line functions for each card |
@@ -149,6 +150,18 @@ Gemini CLI get `HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS` and `NO_PROXY` in their envi
 `-c openai_base_url=<Codex listener>`. Only while our service holds that port (the same check that keeps clients from
 sending credentials to a foreign listener) and, for the HTTPS proxy, the CA file exists; otherwise the request goes
 direct. The API never starts or waits for the proxy.
+
+Function calling goes through the tools' MCP support (`bridge.ts`). A request with `tools` starts the CLI with one MCP
+server, `client`, served by the API itself at `/mcp/<token>` (streamable HTTP, JSON responses; the random token in
+the path is the only credential, as the CLI cannot send the API key). Claude Code gets it through `--mcp-config` with
+`--allowedTools mcp__client` (its built-in tools stay off with `--tools ""`); Codex through
+`-c mcp_servers={client={url=…,default_tools_approval_mode="approve"}}`, since `codex exec` never asks. A `tools/call`
+is held open (server-sent event response, headers sent at once) and returned to the HTTP caller as `tool_calls`, after
+150 ms for more calls of the same step. The caller's next request with `role: "tool"` results whose ids belong to a
+waiting session answers those MCP calls, and the same process continues; any other request starts a new session from
+the written-out conversation. A session idle for 10 minutes, a cancelled request or API shutdown kills the process;
+at most 8 sessions wait at once (the oldest idle one goes). The process may run for up to 2 hours. Gemini CLI is not
+wired up yet: requests with `tools` for it get 400.
 
 "Your own login" leaves `CLAUDE_CONFIG_DIR`/`CODEX_HOME`/`GEMINI_CLI_HOME` alone; "the app's login" points them at
 `<userData>/subscriptions/<id>`. The app never logs the user's own tool login in or out, and writes Gemini's

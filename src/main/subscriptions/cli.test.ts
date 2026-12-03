@@ -91,6 +91,29 @@ describe('toolEnvironment', () => {
   })
 })
 
+describe('caller functions', () => {
+  it('gives Claude Code only the bridge\'s MCP server and allows its tools', () => {
+    const { args } = command('claude', '', '', 'x', null, 'http://127.0.0.1:8879/mcp/t')
+    expect(args).toContain('--strict-mcp-config')
+    expect(JSON.parse(args[args.indexOf('--mcp-config') + 1])).toEqual({ mcpServers: { client: { type: 'http', url: 'http://127.0.0.1:8879/mcp/t' } } })
+    expect(args[args.indexOf('--allowedTools') + 1]).toBe('mcp__client')
+    expect(args[args.indexOf('--tools') + 1]).toBe('')
+  })
+  it('gives Codex the bridge as its only MCP server, its calls approved', () => {
+    expect(command('codex', '', '', 'x', null, 'http://127.0.0.1:8879/mcp/t').args)
+      .toContain('mcp_servers={client={url="http://127.0.0.1:8879/mcp/t",tool_timeout_sec=3600,default_tools_approval_mode="approve"}}')
+  })
+  it('writes earlier calls and results into the transcript', () => {
+    const { prompt } = transcript([
+      { role: 'user', content: 'Weather?' },
+      { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'get_weather', arguments: '{"city":"Kyiv"}' }] },
+      { role: 'tool', content: 'sunny', toolCallId: 'c1' }
+    ])
+    expect(prompt).toContain('Assistant: [called function get_weather with {"city":"Kyiv"}]')
+    expect(prompt).toContain('Function result: sunny')
+  })
+})
+
 describe('proxy route', () => {
   const proxy = buildProxyEnv(8877, '/ca.pem', 8878)
   it('points Codex at the proxy\'s Codex listener on its command line', () => {
