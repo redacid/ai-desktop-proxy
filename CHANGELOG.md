@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.10 — 2026-12-03
+
+Changes since 0.2.9.
+
+- Support function calling in the local API through MCP (#13) (59d605c)
+
 ## 0.2.9 — 2026-12-02
 
 Changes since 0.2.8.
