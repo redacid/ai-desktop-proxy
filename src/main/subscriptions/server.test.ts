@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { CliError } from './cli'
-import { ApiServer, hostAllowed, parseModel, readMessages, readTools, type AnswerFn } from './server'
+import { ApiServer, hostAllowed, parseModel, readImage, readMessages, readTools, type AnswerFn } from './server'
 
 const KEY = 'adp-test-key'
 let server: ApiServer | null = null
@@ -31,8 +31,32 @@ describe('parseModel and readMessages', () => {
       .toEqual([{ role: 'user', content: 'ab' }])
     expect(readTools({ tools: [{}] })).toMatch(/type "function"/)
     expect(readTools({ tools: [{ type: 'function', function: { name: 'f' } }] })).toEqual([{ name: 'f', description: '', parameters: { type: 'object', properties: {} } }])
-    expect(readMessages({ messages: [{ role: 'user', content: [{ type: 'image_url' }] }] })).toMatch(/only text/)
+    expect(readMessages({ messages: [{ role: 'user', content: [{ type: 'image_url' }] }] })).toMatch(/image_url.url/)
+    expect(readMessages({ messages: [{ role: 'user', content: [{ type: 'input_audio' }] }] })).toMatch(/not supported/)
     expect(readMessages({ messages: [{ role: 'system', content: 'x' }] })).toMatch(/user message/)
+  })
+})
+
+describe('images', () => {
+  const png = 'data:image/png;base64,iVBORw0KGgo='
+  it('marks images in place and keeps their data', () => {
+    expect(readMessages({ messages: [
+      { role: 'user', content: [{ type: 'text', text: 'Compare ' }, { type: 'image_url', image_url: { url: png } }] },
+      { role: 'user', content: [{ type: 'text', text: 'and ' }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,/9j/\n4AAQ' } }] }
+    ] })).toEqual([
+      { role: 'user', content: 'Compare [image 1]', images: [{ mediaType: 'image/png', data: 'iVBORw0KGgo=' }] },
+      { role: 'user', content: 'and [image 2]', images: [{ mediaType: 'image/jpeg', data: '/9j/4AAQ' }] }
+    ])
+  })
+  it('refuses web URLs and other formats', () => {
+    expect(readImage({ image_url: { url: 'https://example.com/a.png' } })).toMatch(/data: URLs/)
+    expect(readImage({ image_url: { url: 'data:image/svg+xml;base64,PHN2Zz4=' } })).toMatch(/PNG, JPEG, GIF or WebP/)
+  })
+  it('answers images with Claude and Codex only', async () => {
+    const url = await start(async () => ({ text: 'red', usage: { inputTokens: 0, outputTokens: 0 }, finish: 'stop' }))
+    const body = (model: string): object => ({ model, messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: png } }, { type: 'text', text: 'Colour?' }] }] })
+    expect((await post(url, body('codex'))).status).toBe(200)
+    expect((await post(url, body('gemini'))).status).toBe(400)
   })
 })
 

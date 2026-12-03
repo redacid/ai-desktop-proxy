@@ -2,7 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { SubscriptionId } from '@shared/ipc'
-import { CliError, MODEL_NAME, SUBSCRIPTION_IDS, type Answer, type ChatTurn } from './cli'
+import { CliError, MODEL_NAME, SUBSCRIPTION_IDS, type Answer, type ChatImage, type ChatTurn } from './cli'
 import { ToolBridge, type ClientTool, type ToolResult } from './bridge'
 import { openApiSpec, swaggerPage } from './openapi'
 
@@ -13,7 +13,8 @@ import { openApiSpec, swaggerPage } from './openapi'
  * Every request needs the app's key as a bearer token, since any local user can reach the port.
  */
 
-const MAX_BODY = 4 * 1024 * 1024
+/** Room for a few images as base64 data URLs. */
+const MAX_BODY = 32 * 1024 * 1024
 /** One tool process per request; more wait their turn instead of starting dozens of them. */
 const MAX_PARALLEL = 4
 
@@ -42,7 +43,22 @@ export function parseModel(model: string): { id: SubscriptionId; model: string }
   return id && (!name || MODEL_NAME.test(name)) ? { id, model: name } : null
 }
 
-type Part = { type?: string; text?: string }
+type Part = { type?: string; text?: string; image_url?: { url?: unknown } | string }
+
+/** Image types both Claude Code and Codex take. */
+const DATA_URL = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/
+/** Subscriptions whose tool can take images. */
+export const IMAGE_INPUT: SubscriptionId[] = ['claude', 'codex']
+
+/** An image part's data URL as a media type and base64 data, or why it cannot be used. */
+export function readImage(part: Part): ChatImage | string {
+  const url = typeof part.image_url === 'string' ? part.image_url : part.image_url?.url
+  if (typeof url !== 'string') return 'an image_url part needs image_url.url'
+  const m = DATA_URL.exec(url)
+  if (m) return { mediaType: m[1], data: m[2].replace(/\s+/g, '') }
+  if (/^https?:/i.test(url)) return 'images must be sent as data: URLs (base64); the API does not download images from the web'
+  return 'images must be PNG, JPEG, GIF or WebP data: URLs (data:image/png;base64,…)'
+}
 interface ChatBody {
   model?: unknown
   messages?: unknown
@@ -86,17 +102,27 @@ export function trailingResults(messages: ChatTurn[]): ToolResult[] {
 export function readMessages(body: ChatBody): ChatTurn[] | string {
   if (!Array.isArray(body.messages) || !body.messages.length) return 'messages must be a non-empty array'
   const turns: ChatTurn[] = []
+  const images: ChatImage[] = []
   for (const m of body.messages as { role?: unknown; content?: unknown; tool_calls?: unknown; tool_call_id?: unknown }[]) {
     const role = m?.role
     if (role !== 'system' && role !== 'developer' && role !== 'user' && role !== 'assistant' && role !== 'tool') return `unknown role ${String(role)}`
     let content = ''
+    const turnImages: ChatImage[] = []
     if (typeof m.content === 'string') content = m.content
     else if (Array.isArray(m.content)) {
-      const parts = m.content as Part[]
-      if (parts.some((p) => p?.type !== 'text')) return 'only text content is supported'
-      content = parts.map((p) => p.text ?? '').join('')
+      // Images stay in place as "[image N]" (numbered across the conversation) and go to the tool alongside the text.
+      for (const p of m.content as Part[]) {
+        if (p?.type === 'text') content += p.text ?? ''
+        else if (p?.type === 'image_url') {
+          const image = readImage(p)
+          if (typeof image === 'string') return image
+          images.push(image)
+          turnImages.push(image)
+          content += `[image ${images.length}]`
+        } else return `content parts of type ${String(p?.type)} are not supported: only text and image_url`
+      }
     } else if (m.content != null) return 'message content must be a string or an array of text parts'
-    const turn: ChatTurn = { role, content }
+    const turn: ChatTurn = { role, content, ...(turnImages.length ? { images: turnImages } : {}) }
     if (role === 'tool') {
       if (typeof m.tool_call_id !== 'string') return 'a tool message needs tool_call_id'
       turn.toolCallId = m.tool_call_id
@@ -264,6 +290,9 @@ export class ApiServer extends EventEmitter {
     if (typeof messages === 'string') return apiError(res, 400, messages)
     const tools = readTools(body)
     if (typeof tools === 'string') return apiError(res, 400, tools)
+    if (messages.some((m) => m.images) && !IMAGE_INPUT.includes(target.id)) {
+      return apiError(res, 400, `images are not supported with ${target.id}: use claude or codex`, 'invalid_request_error', 'images_not_supported')
+    }
     if (tools.length && !FUNCTION_CALLING.includes(target.id)) {
       return apiError(res, 400, `tools (function calling) are not supported with ${target.id}: use claude or codex`, 'invalid_request_error', 'tools_not_supported')
     }

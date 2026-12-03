@@ -62,9 +62,14 @@ const LOGIN_WORDS = ['log in', 'login', 'logged in', 'not authenticated', 'unaut
   'failed to authenticate', 'oauth', 'invalid api key']
 
 export type ChatRole = 'system' | 'developer' | 'user' | 'assistant' | 'tool'
+/** An image from a request: media type (image/png…) and base64 data. */
+export interface ChatImage { mediaType: string; data: string }
+
 export interface ChatTurn {
   role: ChatRole
   content: string
+  /** Images of this turn, in order; the content marks each as "[image N]". */
+  images?: ChatImage[]
   /** Functions the assistant called in this turn (OpenAI `tool_calls`). */
   toolCalls?: ToolCall[]
   /** For a `tool` turn: the call it answers. */
@@ -81,17 +86,18 @@ export class CliError extends Error {
 }
 
 /** A conversation as one prompt, for tools that take a single one, and its system prompt. */
-export function transcript(messages: ChatTurn[]): { system: string; prompt: string } {
+export function transcript(messages: ChatTurn[]): { system: string; prompt: string; images: ChatImage[] } {
   const system = messages.filter((m) => m.role === 'system' || m.role === 'developer').map((m) => m.content).join('\n\n')
   // Earlier function calls and their results are written out too: a new tool process knows only this text.
   const said = (m: ChatTurn): string => [m.content, ...(m.toolCalls ?? []).map((c) => `[called function ${c.name} with ${c.arguments}]`)]
     .filter(Boolean).join('\n')
   const turns = messages.filter((m) => m.role !== 'system' && m.role !== 'developer' && said(m))
-  if (turns.length === 1 && turns[0].role === 'user') return { system, prompt: turns[0].content }
+  const images = messages.flatMap((m) => m.images ?? [])
+  if (turns.length === 1 && turns[0].role === 'user') return { system, prompt: turns[0].content, images }
   const label = { user: 'User', assistant: 'Assistant', tool: 'Function result' } as Record<ChatRole, string>
   const lines = turns.map((m) => `${label[m.role]}: ${said(m)}`)
   lines.push("Write the assistant's next answer only.")
-  return { system, prompt: lines.join('\n\n') }
+  return { system, prompt: lines.join('\n\n'), images }
 }
 
 /** A model name a tool may get on its command line: never an option of its own. */
@@ -120,7 +126,7 @@ function codexMcp(url: string | null): string {
 
 /** The tool's arguments (without the program) and what it reads from stdin. */
 export function command(id: SubscriptionId, model: string, system: string, prompt: string, proxy: ProxyEnv | null = null,
-  mcpUrl: string | null = null): { args: string[]; stdin: string } {
+  mcpUrl: string | null = null, images: (ChatImage & { file: string })[] = []): { args: string[]; stdin: string } {
   if (model && !MODEL_NAME.test(model)) throw new CliError(`${SUBSCRIPTIONS[id].name}: invalid model name ${JSON.stringify(model)}`)
   const pick = model ? [`--model=${model}`] : []
   if (id === 'claude') {
@@ -131,7 +137,12 @@ export function command(id: SubscriptionId, model: string, system: string, promp
     // The caller's functions (see bridge.ts): our MCP server is the only one, and its tools are the only ones allowed.
     if (mcpUrl) args.push('--mcp-config', JSON.stringify({ mcpServers: { [MCP_SERVER]: { type: 'http', url: mcpUrl } } }), '--allowedTools', `mcp__${MCP_SERVER}`)
     if (system) args.push('--system-prompt', system)
-    return { args, stdin: prompt }
+    if (!images.length) return { args, stdin: prompt }
+    // Images go in as content blocks of one stream-json user message, after the text that refers to them.
+    args.push('--input-format', 'stream-json')
+    const content = [{ type: 'text', text: prompt },
+      ...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } }))]
+    return { args, stdin: `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n` }
   }
   // Codex and Gemini CLI keep their own system prompt: ours goes before the request.
   const stdin = system ? `${system}\n\n${prompt}` : prompt
@@ -141,7 +152,9 @@ export function command(id: SubscriptionId, model: string, system: string, promp
       args: ['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
         ...CODEX_DISABLED.flatMap((f) => ['--disable', f]), '-c', `mcp_servers=${codexMcp(mcpUrl)}`, '-c', 'web_search="disabled"',
         // Through our proxy's Codex listener, as the app's Codex setting does for the user's own runs.
-        ...(proxy ? ['-c', `openai_base_url=${JSON.stringify(proxy.openaiBaseUrl)}`] : []), ...pick, '-'],
+        ...(proxy ? ['-c', `openai_base_url=${JSON.stringify(proxy.openaiBaseUrl)}`] : []), ...pick,
+        // Attached to the prompt by Codex itself; its view_image tool (reading any file) stays off.
+        ...images.flatMap((i) => ['--image', i.file]), '-'],
       stdin
     }
   }
@@ -281,19 +294,21 @@ export interface AskOptions {
 /** Asks one tool once; resolves with its whole answer. */
 export async function ask(id: SubscriptionId, o: AskOptions): Promise<Answer> {
   const name = SUBSCRIPTIONS[id].name
-  const { system, prompt } = transcript(o.messages)
-  const { args, stdin } = command(id, o.model, system, prompt, o.proxy ?? null, o.mcpUrl ?? null)
-  // An empty folder: the tool finds no project files or instructions of its own there.
+  const { system, prompt, images } = transcript(o.messages)
+  // An empty folder: the tool finds no project files or instructions of its own there (only the request's images).
   const cwd = await fs.mkdtemp(join(tmpdir(), 'ai-desktop-proxy-api-'))
-  let env = proxyEnvironment(o.env, id, o.proxy ?? null)
-  if (o.mcpUrl && id === 'claude') env = { ...env, MCP_TOOL_TIMEOUT: String(MCP_CALL_TIMEOUT_S * 1000) }
-  if (id === 'gemini') {
-    // System settings override the user's and the workspace's: no built-in tools, MCP servers or extensions.
-    const settings = join(cwd, 'gemini-system-settings.json')
-    await fs.writeFile(settings, JSON.stringify({ tools: { exclude: GEMINI_TOOLS }, mcpServers: {}, mcp: { allowed: [] } }))
-    env = { ...env, GEMINI_CLI_SYSTEM_SETTINGS_PATH: settings }
-  }
   try {
+    const files = images.map((image, i) => ({ ...image, file: join(cwd, `image-${i + 1}.${image.mediaType.split('/')[1]}`) }))
+    if (id === 'codex') await Promise.all(files.map((f) => fs.writeFile(f.file, Buffer.from(f.data, 'base64'))))
+    const { args, stdin } = command(id, o.model, system, prompt, o.proxy ?? null, o.mcpUrl ?? null, files)
+    let env = proxyEnvironment(o.env, id, o.proxy ?? null)
+    if (o.mcpUrl && id === 'claude') env = { ...env, MCP_TOOL_TIMEOUT: String(MCP_CALL_TIMEOUT_S * 1000) }
+    if (id === 'gemini') {
+      // System settings override the user's and the workspace's: no built-in tools, MCP servers or extensions.
+      const settings = join(cwd, 'gemini-system-settings.json')
+      await fs.writeFile(settings, JSON.stringify({ tools: { exclude: GEMINI_TOOLS }, mcpServers: {}, mcp: { allowed: [] } }))
+      env = { ...env, GEMINI_CLI_SYSTEM_SETTINGS_PATH: settings }
+    }
     const { code, stdout, stderr, streamed } = await new Promise<{ code: number; stdout: string; stderr: string; streamed: boolean }>((resolve, reject) => {
       const child = spawn(o.program, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
       let stdout = ''

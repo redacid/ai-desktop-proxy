@@ -17,7 +17,7 @@ async function fakeTool(script: string): Promise<string> {
 describe('transcript', () => {
   it('passes a single user message as it is, with system and developer messages as the system prompt', () => {
     expect(transcript([{ role: 'system', content: 'Be brief.' }, { role: 'developer', content: 'Use English.' }, { role: 'user', content: 'Hi' }]))
-      .toEqual({ system: 'Be brief.\n\nUse English.', prompt: 'Hi' })
+      .toEqual({ system: 'Be brief.\n\nUse English.', prompt: 'Hi', images: [] })
   })
   it('writes a conversation out as turns', () => {
     const { prompt } = transcript([{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }])
@@ -88,6 +88,29 @@ describe('toolEnvironment', () => {
     const env = toolEnvironment({ PATH: '/bin', ANTHROPIC_API_KEY: 'k', OPENAI_API_KEY: 'k', CLAUDECODE: '1' }, 'claude', '/data/claude')
     expect(env).toEqual({ PATH: '/bin', CLAUDE_CONFIG_DIR: '/data/claude' })
     expect(toolEnvironment({ HOME: '/h' }, 'codex', null)).toEqual({ HOME: '/h' })
+  })
+})
+
+describe('images', () => {
+  const image = { mediaType: 'image/png', data: 'iVBORw0KGgo=', file: '/tmp/x/image-1.png' }
+  it('sends Claude Code the images as content blocks of a stream-json message', () => {
+    const { args, stdin } = command('claude', '', '', 'What is in [image 1]?', null, null, [image])
+    expect(args.slice(-2)).toEqual(['--input-format', 'stream-json'])
+    expect(JSON.parse(stdin)).toEqual({ type: 'user', message: { role: 'user', content: [
+      { type: 'text', text: 'What is in [image 1]?' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } }
+    ] } })
+  })
+  it('attaches the image files to Codex\'s prompt', () => {
+    const { args } = command('codex', '', '', 'x', null, null, [image])
+    expect(args.slice(-3)).toEqual(['--image', '/tmp/x/image-1.png', '-'])
+    expect(args.join(' ')).toContain('--disable view_image')
+  })
+  it('writes the images for Codex into its folder', async () => {
+    const program = await fakeTool(`const fs = require('fs'); const i = process.argv.indexOf('--image')
+      console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: fs.readFileSync(process.argv[i + 1]).toString('hex') } }))`)
+    const answer = await ask('codex', { program, env: process.env, model: '', messages: [{ role: 'user', content: '[image 1]', images: [{ mediaType: 'image/png', data: Buffer.from('png!').toString('base64') }] }] })
+    expect(answer.text).toBe(Buffer.from('png!').toString('hex'))
   })
 })
 
