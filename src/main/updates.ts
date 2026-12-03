@@ -7,6 +7,7 @@ export const UPDATE_INTERVAL_MS = 2 * 60 * 60 * 1000
 export interface UpdateBackend extends EventEmitter {
   autoDownload: boolean
   autoInstallOnAppQuit: boolean
+  autoRunAppAfterInstall: boolean
   allowPrerelease: boolean
   allowDowngrade: boolean
   checkForUpdates(): Promise<unknown>
@@ -39,6 +40,17 @@ export function installError(message: string, installerPath?: string | null): st
   return `The update was not installed: ${message}.${manual}`
 }
 
+/** Why an install cannot work in this process at all, before asking for a password. */
+export const NO_NEW_PRIVS_ERROR = 'The update cannot be installed from this app process: it was restarted by an earlier update in a way '
+  + 'that keeps it from asking for administrator rights. Quit AI Desktop Proxy from the tray menu, start it again, then press Update and restart.'
+
+export interface InstallHooks {
+  /** Starts the app again once this process has exited; without it, electron-updater relaunches (AppImage). */
+  relaunch?: () => void
+  /** True when this process cannot gain privileges through pkexec (no_new_privs). */
+  noNewPrivs?: () => boolean
+}
+
 /** Only the app updates here; proxy/headroom services outlive its restart. */
 export class AppUpdates extends EventEmitter {
   private timer?: NodeJS.Timeout
@@ -46,13 +58,15 @@ export class AppUpdates extends EventEmitter {
   private state: AppUpdateState
 
   constructor(private backend: UpdateBackend | null, currentVersion: string, private file: string,
-    private busy: () => boolean, private now = Date.now) {
+    private busy: () => boolean, private now = Date.now, private hooks: InstallHooks = {}) {
     super()
     this.state = { currentVersion, version: null, phase: backend ? 'idle' : 'disabled', progress: 0, notes: '', error: null,
       checkedAt: null, autoCheck: true, autoDownload: true }
     if (!backend) return
     backend.autoDownload = false // Managed here so every download has a handled rejection.
     backend.autoInstallOnAppQuit = false
+    // electron-updater's relaunch is app.relaunch(), whose process cannot use pkexec for the next update.
+    if (hooks.relaunch) backend.autoRunAppAfterInstall = false
     backend.allowPrerelease = false
     backend.allowDowngrade = false
     backend.on('error', (err: Error) => {
@@ -129,9 +143,16 @@ export class AppUpdates extends EventEmitter {
   install(): AppUpdateState {
     if (this.busy()) throw new Error('Wait for the current service or tool operation to finish, then retry.')
     if (!this.backend || this.state.phase !== 'ready') throw new Error('Download the update first.')
+    if (this.hooks.noNewPrivs?.()) {
+      this.patch({ error: NO_NEW_PRIVS_ERROR })
+      return this.current
+    }
     this.patch({ phase: 'installing', error: null })
-    try { this.backend.quitAndInstall(false, true) }
-    catch (err) { this.patch({ phase: 'ready', error: installError((err as Error).message, this.backend.installerPath) }) }
+    try {
+      // Installs synchronously; a failure arrives as an 'error' event (back to 'ready'), success quits the app.
+      this.backend.quitAndInstall(false, !this.hooks.relaunch)
+      if (this.current.phase === 'installing') this.hooks.relaunch?.()
+    } catch (err) { this.patch({ phase: 'ready', error: installError((err as Error).message, this.backend.installerPath) }) }
     return this.current
   }
 }

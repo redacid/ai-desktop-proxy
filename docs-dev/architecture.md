@@ -289,3 +289,11 @@ errors/progress, and permits explicit installation only when no service/tool act
 blocks new service/tool actions. electron-updater verifies downloaded checksums and invokes the native installer;
 normal app quit never installs an update. Existing systemd services outlive the app. `AppUpdates.tsx` renders the
 Settings controls and the dismissible global notice, connected through the typed preload IPC.
+
+For deb and rpm the app starts itself again after the install (`relaunch.ts`) instead of electron-updater's
+`app.relaunch()`: Chromium launches that process with `no_new_privs`, which every child inherits and which makes
+setuid `pkexec` fail at once, so the next update could not be installed until the app was started by hand. A
+detached waiter (the app binary with `ELECTRON_RUN_AS_NODE`, no shell) waits for the old process to exit, since the
+single-instance lock is held until then, and starts the app with the same arguments. A process that already has
+`no_new_privs` (`/proc/self/status`) does not try `pkexec`; it says to quit and start the app again. AppImage keeps
+electron-updater's own start, which already spawns the new file directly.

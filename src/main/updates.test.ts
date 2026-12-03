@@ -3,11 +3,12 @@ import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AppUpdates, UPDATE_INTERVAL_MS, installError, notesText, type UpdateBackend } from './updates'
+import { AppUpdates, NO_NEW_PRIVS_ERROR, UPDATE_INTERVAL_MS, installError, notesText, type UpdateBackend } from './updates'
 
 class Backend extends EventEmitter implements UpdateBackend {
   autoDownload = true
   autoInstallOnAppQuit = true
+  autoRunAppAfterInstall = true
   allowPrerelease = true
   allowDowngrade = true
   checkForUpdates = vi.fn(async () => { this.emit('update-available', { version: '0.3.0', releaseNotes: 'New feature' }) })
@@ -123,5 +124,36 @@ describe('app self updates', () => {
     expect(updates.current.phase).toBe('ready')
     expect(updates.current.error).toMatch(/authentication was cancelled or failed.*sudo apt install \/cache\/app_0.3.0_amd64.deb/)
     expect(installError('disk full')).toBe('The update was not installed: disk full.')
+  })
+
+  it('starts the app again itself after a successful install, not through electron-updater', async () => {
+    const backend = new Backend()
+    const relaunch = vi.fn()
+    const updates = new AppUpdates(backend, '0.2.0', join(dir, 'updates.json'), () => false, Date.now, { relaunch, noNewPrivs: () => false })
+    await updates.start(); updates.stop()
+    expect(backend.autoRunAppAfterInstall).toBe(false)
+    updates.install()
+    expect(backend.quitAndInstall).toHaveBeenCalledWith(false, false)
+    expect(relaunch).toHaveBeenCalledOnce()
+  })
+
+  it('does not start the app again when the install fails', async () => {
+    const backend = new Backend()
+    backend.quitAndInstall.mockImplementation(() => { backend.emit('error', new Error('Command pkexec exited with code 126')) })
+    const relaunch = vi.fn()
+    const updates = new AppUpdates(backend, '0.2.0', join(dir, 'updates.json'), () => false, Date.now, { relaunch })
+    await updates.start(); updates.stop()
+    updates.install()
+    expect(updates.current.phase).toBe('ready')
+    expect(relaunch).not.toHaveBeenCalled()
+  })
+
+  it('says to restart the app instead of trying pkexec in a process that cannot gain privileges', async () => {
+    const backend = new Backend()
+    const updates = new AppUpdates(backend, '0.2.0', join(dir, 'updates.json'), () => false, Date.now, { relaunch: vi.fn(), noNewPrivs: () => true })
+    await updates.start(); updates.stop()
+    updates.install()
+    expect(backend.quitAndInstall).not.toHaveBeenCalled()
+    expect(updates.current).toMatchObject({ phase: 'ready', error: NO_NEW_PRIVS_ERROR })
   })
 })
