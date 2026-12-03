@@ -69,6 +69,10 @@ your password to install the package. If you cancel that dialog or authenticatio
 ready: press **Update and restart** again, or install the package by hand with the command the error message shows.
 The proxy and headroom services keep running while the app restarts.
 
+If the app was restarted by an update from version 0.2.11 or older, the next update says it cannot be installed from
+this app process. Quit AI Desktop Proxy from the tray menu, start it again, then press **Update and restart**. Updates
+installed by 0.2.12 and newer restart the app so that this does not happen again.
+
 ## Uninstalling
 
 1. Turn off Claude Code and Codex on the Clients card. This removes exactly the settings the app wrote.

@@ -1,3 +1,4 @@
+import { noNewPrivs, relaunchAfterExit } from './relaunch'
 import { AppUpdates } from './updates'
 import { autoUpdater } from 'electron-updater'
 import { existsSync } from 'node:fs'
@@ -90,10 +91,10 @@ const subscriptionApi = new SubscriptionApi({
     return owner ? `${owner.name} (pid ${owner.pid})` : null
   }
 })
-// AppImage: the stable .AppImage path; unpacked: the binary; dev: electron + app dir.
-const autostart = new Autostart(() =>
+/** The command that starts this app. AppImage: the stable .AppImage path; unpacked: the binary; dev: electron + app dir. */
+const appCommand = (): string[] =>
   process.env.APPIMAGE ? [process.env.APPIMAGE] : app.isPackaged ? [process.execPath] : [process.execPath, app.getAppPath()]
-)
+const autostart = new Autostart(appCommand)
 
 const monitor = new StatusMonitor({
   proxyInfo: () => proxy.info(),
@@ -457,8 +458,13 @@ if (!app.requestSingleInstanceLock()) {
     await store.load()
     const packageType = await import('node:fs/promises').then((fs) => fs.readFile(join(process.resourcesPath, 'package-type'), 'utf8')).catch(() => '')
     const supported = app.isPackaged && (['deb', 'rpm'].includes(packageType.trim()) || !!process.env.APPIMAGE)
+    // deb/rpm: start again ourselves after the install (see relaunch.ts); AppImage keeps electron-updater's own start.
+    const hooks = process.env.APPIMAGE ? {} : {
+      relaunch: () => relaunchAfterExit([...appCommand(), ...process.argv.slice(app.isPackaged ? 1 : 2)]),
+      noNewPrivs: () => noNewPrivs()
+    }
     appUpdates = new AppUpdates(supported ? autoUpdater : null, app.getVersion(),
-      join(app.getPath('userData'), 'updates.json'), () => busy)
+      join(app.getPath('userData'), 'updates.json'), () => busy, Date.now, hooks)
     let notified: string | null = null
     appUpdates.on('change', (state) => {
       win?.webContents.send(IPC.updateChanged, state)
