@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { SubscriptionId } from '@shared/ipc'
 import type { ProxyEnv } from '../proxy-env'
+import type { ToolCall } from './bridge'
 
 /**
  * Runs a subscription's own command-line tool headless (Claude Code, Codex CLI, Gemini CLI), one
@@ -60,11 +61,18 @@ const LIMIT_WORDS = ['usage limit', 'rate limit', 'limit reached', 'quota', '429
 const LOGIN_WORDS = ['log in', 'login', 'logged in', 'not authenticated', 'unauthorized', '401', 'auth method',
   'failed to authenticate', 'oauth', 'invalid api key']
 
-export type ChatRole = 'system' | 'developer' | 'user' | 'assistant'
-export interface ChatTurn { role: ChatRole; content: string }
+export type ChatRole = 'system' | 'developer' | 'user' | 'assistant' | 'tool'
+export interface ChatTurn {
+  role: ChatRole
+  content: string
+  /** Functions the assistant called in this turn (OpenAI `tool_calls`). */
+  toolCalls?: ToolCall[]
+  /** For a `tool` turn: the call it answers. */
+  toolCallId?: string
+}
 
 export interface Usage { inputTokens: number; outputTokens: number }
-export interface Answer { text: string; usage: Usage; finish: 'stop' | 'length' }
+export interface Answer { text: string; usage: Usage; finish: 'stop' | 'length' | 'tool_calls'; toolCalls?: ToolCall[] }
 
 export class CliError extends Error {
   constructor(message: string, readonly kind: 'login' | 'limit' | 'missing' | 'timeout' | 'other' = 'other') {
@@ -75,9 +83,13 @@ export class CliError extends Error {
 /** A conversation as one prompt, for tools that take a single one, and its system prompt. */
 export function transcript(messages: ChatTurn[]): { system: string; prompt: string } {
   const system = messages.filter((m) => m.role === 'system' || m.role === 'developer').map((m) => m.content).join('\n\n')
-  const turns = messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content)
-  if (turns.length === 1) return { system, prompt: turns[0].content }
-  const lines = turns.map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
+  // Earlier function calls and their results are written out too: a new tool process knows only this text.
+  const said = (m: ChatTurn): string => [m.content, ...(m.toolCalls ?? []).map((c) => `[called function ${c.name} with ${c.arguments}]`)]
+    .filter(Boolean).join('\n')
+  const turns = messages.filter((m) => m.role !== 'system' && m.role !== 'developer' && said(m))
+  if (turns.length === 1 && turns[0].role === 'user') return { system, prompt: turns[0].content }
+  const label = { user: 'User', assistant: 'Assistant', tool: 'Function result' } as Record<ChatRole, string>
+  const lines = turns.map((m) => `${label[m.role]}: ${said(m)}`)
   lines.push("Write the assistant's next answer only.")
   return { system, prompt: lines.join('\n\n') }
 }
@@ -95,8 +107,20 @@ export const GEMINI_TOOLS = ['read_file', 'read_many_files', 'list_directory', '
  */
 export const CODEX_DISABLED = ['shell_tool', 'unified_exec', 'view_image', 'apps', 'plugins', 'browser_use', 'computer_use', 'in_app_browser']
 
+/** Name of the MCP server that offers the API caller's functions to the tool. */
+export const MCP_SERVER = 'client'
+/** How long a tool waits for one function result from the caller (the bridge stops idle sessions sooner). */
+const MCP_CALL_TIMEOUT_S = 3600
+
+/** Codex's MCP servers as a TOML inline table: none, or ours with its calls allowed without asking. */
+function codexMcp(url: string | null): string {
+  if (!url) return '{}'
+  return `{${MCP_SERVER}={url=${JSON.stringify(url)},tool_timeout_sec=${MCP_CALL_TIMEOUT_S},default_tools_approval_mode="approve"}}`
+}
+
 /** The tool's arguments (without the program) and what it reads from stdin. */
-export function command(id: SubscriptionId, model: string, system: string, prompt: string, proxy: ProxyEnv | null = null): { args: string[]; stdin: string } {
+export function command(id: SubscriptionId, model: string, system: string, prompt: string, proxy: ProxyEnv | null = null,
+  mcpUrl: string | null = null): { args: string[]; stdin: string } {
   if (model && !MODEL_NAME.test(model)) throw new CliError(`${SUBSCRIPTIONS[id].name}: invalid model name ${JSON.stringify(model)}`)
   const pick = model ? [`--model=${model}`] : []
   if (id === 'claude') {
@@ -104,6 +128,8 @@ export function command(id: SubscriptionId, model: string, system: string, promp
     // so the answer comes from the subscription alone and carries no instructions of theirs.
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--tools', '',
       '--strict-mcp-config', '--no-session-persistence', '--setting-sources', 'project', ...pick]
+    // The caller's functions (see bridge.ts): our MCP server is the only one, and its tools are the only ones allowed.
+    if (mcpUrl) args.push('--mcp-config', JSON.stringify({ mcpServers: { [MCP_SERVER]: { type: 'http', url: mcpUrl } } }), '--allowedTools', `mcp__${MCP_SERVER}`)
     if (system) args.push('--system-prompt', system)
     return { args, stdin: prompt }
   }
@@ -113,7 +139,7 @@ export function command(id: SubscriptionId, model: string, system: string, promp
     return {
       // --ignore-user-config: none of the user's MCP servers, plugins, profiles or base URL.
       args: ['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
-        ...CODEX_DISABLED.flatMap((f) => ['--disable', f]), '-c', 'mcp_servers={}', '-c', 'web_search="disabled"',
+        ...CODEX_DISABLED.flatMap((f) => ['--disable', f]), '-c', `mcp_servers=${codexMcp(mcpUrl)}`, '-c', 'web_search="disabled"',
         // Through our proxy's Codex listener, as the app's Codex setting does for the user's own runs.
         ...(proxy ? ['-c', `openai_base_url=${JSON.stringify(proxy.openaiBaseUrl)}`] : []), ...pick, '-'],
       stdin
@@ -242,6 +268,8 @@ export interface AskOptions {
   env: NodeJS.ProcessEnv
   /** Our proxy, when it is up: the request goes through it. */
   proxy?: ProxyEnv | null
+  /** The bridge's MCP server with the caller's functions (bridge.ts); Claude Code and Codex only. */
+  mcpUrl?: string | null
   model: string
   messages: ChatTurn[]
   /** Called with each piece of text as it is written (Claude Code), or once with the whole answer. */
@@ -254,10 +282,11 @@ export interface AskOptions {
 export async function ask(id: SubscriptionId, o: AskOptions): Promise<Answer> {
   const name = SUBSCRIPTIONS[id].name
   const { system, prompt } = transcript(o.messages)
-  const { args, stdin } = command(id, o.model, system, prompt, o.proxy ?? null)
+  const { args, stdin } = command(id, o.model, system, prompt, o.proxy ?? null, o.mcpUrl ?? null)
   // An empty folder: the tool finds no project files or instructions of its own there.
   const cwd = await fs.mkdtemp(join(tmpdir(), 'ai-desktop-proxy-api-'))
   let env = proxyEnvironment(o.env, id, o.proxy ?? null)
+  if (o.mcpUrl && id === 'claude') env = { ...env, MCP_TOOL_TIMEOUT: String(MCP_CALL_TIMEOUT_S * 1000) }
   if (id === 'gemini') {
     // System settings override the user's and the workspace's: no built-in tools, MCP servers or extensions.
     const settings = join(cwd, 'gemini-system-settings.json')

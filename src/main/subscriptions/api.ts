@@ -8,6 +8,8 @@ import { ApiServer, newKey } from './server'
 
 /** How long a subscription check (versions, logins, Codex's models) stays fresh. */
 const INFO_TTL_MS = 60_000
+/** Longest agent loop (a request with functions and its follow-ups) one tool process may run. */
+const SESSION_TIMEOUT_MS = 2 * 60 * 60_000
 
 /** Checks the API settings from the API tab; returns an error message or null. */
 export function validateApiSettings(s: ApiSettings, taken: { port: number; what: string }[]): string | null {
@@ -44,14 +46,16 @@ export class SubscriptionApi extends EventEmitter {
       version: deps.version,
       models: async () => (await this.subscriptionInfos()).flatMap((s) =>
         s.program && s.loggedIn !== false ? [{ id: s.id, owner: s.id }, ...s.models.map((m) => ({ id: m.id, owner: s.id }))] : []),
-      answer: async (id, model, messages, onDelta, signal) => {
+      answer: async (id, model, messages, onDelta, signal, mcpUrl) => {
         const program = await this.deps.subscriptions.program(id)
         if (!program) throw new Error(`${id} is not installed`)
         const source = this.deps.prefs().sources[id]
         return ask(id, {
           program, model: model || (await this.defaultModel(id)), messages, onDelta, signal,
           env: await this.deps.subscriptions.environment(id, source),
-          proxy: (await this.deps.route?.(id)) ?? null
+          proxy: (await this.deps.route?.(id)) ?? null,
+          // With the caller's functions the process lives for the whole agent loop; the bridge stops it when idle.
+          ...(mcpUrl ? { mcpUrl, timeoutMs: SESSION_TIMEOUT_MS } : {})
         })
       }
     })

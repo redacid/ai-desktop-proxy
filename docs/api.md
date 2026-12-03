@@ -85,7 +85,7 @@ print(reply.choices[0].message.content)
 | Endpoint | What |
 |---|---|
 | `GET /v1/models` | Models of the installed, logged-in subscriptions |
-| `POST /v1/chat/completions` | An answer, at once or streamed (`"stream": true`) |
+| `POST /v1/chat/completions` | An answer, at once or streamed (`"stream": true`), with function calling for Claude and Codex |
 | `GET /docs` | Swagger UI: browse the API and try requests from the browser |
 | `GET /openapi.json` | The OpenAPI 3.1 description, for code generators and API clients |
 
@@ -105,7 +105,20 @@ integrity-checked), so it needs internet access; `openapi.json` does not.
 account; `gemini/auto`, `gemini/pro`, `gemini/flash`, `gemini/flash-lite`. Just `claude`, `codex` or `gemini` uses
 the tool's default (for Codex, the first model it lists).
 
-**Limits.** Text only: tool (function) calls, images and audio are refused with an error. `temperature`,
+### Function calling
+
+Programs that act through functions (agents, CAD and editor plugins, anything that sends `tools`) work with `claude/…`
+and `codex/…` models, the same way as with the OpenAI API: the answer ends with `finish_reason: "tool_calls"`, the
+program runs the functions and sends the conversation again with one `role: "tool"` message per call.
+
+Behind it, the tool gets the program's functions as its only MCP server, which the app serves itself, so the model calls
+them the way it was trained to. The tool process waits while the program runs a function and carries on with the
+result, so each next step takes a second or two instead of a new start. If the program does not send the results
+within 10 minutes, the app stops that process; a later request then starts a new one from the whole conversation.
+Functions run in the program that sent them, never on this computer by the tool. Gemini models answer requests with
+`tools` with an error for now.
+
+**Limits.** Text only: images and audio are refused with an error. `temperature`,
 `max_tokens` and similar options are accepted but ignored, because the tools do not take them. Claude Code streams
 its answer as it writes; Codex and Gemini CLI send it in one piece at the end. Token counts come from the tools
 (Gemini CLI reports none).

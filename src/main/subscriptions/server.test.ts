@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { CliError } from './cli'
-import { ApiServer, hostAllowed, parseModel, readMessages, type AnswerFn } from './server'
+import { ApiServer, hostAllowed, parseModel, readMessages, readTools, type AnswerFn } from './server'
 
 const KEY = 'adp-test-key'
 let server: ApiServer | null = null
@@ -26,10 +26,11 @@ describe('parseModel and readMessages', () => {
     expect(parseModel('gpt-4o')).toBeNull()
     expect(parseModel('claude/--tools=Bash')).toBeNull()
   })
-  it('accepts text parts and refuses tools and images', () => {
+  it('accepts text parts, refuses images and reads functions', () => {
     expect(readMessages({ messages: [{ role: 'user', content: [{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }] }] }))
       .toEqual([{ role: 'user', content: 'ab' }])
-    expect(readMessages({ messages: [{ role: 'user', content: 'a' }], tools: [{}] })).toMatch(/not supported/)
+    expect(readTools({ tools: [{}] })).toMatch(/type "function"/)
+    expect(readTools({ tools: [{ type: 'function', function: { name: 'f' } }] })).toEqual([{ name: 'f', description: '', parameters: { type: 'object', properties: {} } }])
     expect(readMessages({ messages: [{ role: 'user', content: [{ type: 'image_url' }] }] })).toMatch(/only text/)
     expect(readMessages({ messages: [{ role: 'system', content: 'x' }] })).toMatch(/user message/)
   })

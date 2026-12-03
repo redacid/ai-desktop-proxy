@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { SubscriptionId } from '@shared/ipc'
 import { CliError, MODEL_NAME, SUBSCRIPTION_IDS, type Answer, type ChatTurn } from './cli'
+import { ToolBridge, type ClientTool, type ToolResult } from './bridge'
 import { openApiSpec, swaggerPage } from './openapi'
 
 /**
@@ -16,8 +17,9 @@ const MAX_BODY = 4 * 1024 * 1024
 /** One tool process per request; more wait their turn instead of starting dozens of them. */
 const MAX_PARALLEL = 4
 
+/** Answers with the tool; `mcpUrl` is the bridge's MCP server with the caller's functions, for requests with `tools`. */
 export type AnswerFn = (id: SubscriptionId, model: string, messages: ChatTurn[], onDelta: (text: string) => void,
-  signal: AbortSignal) => Promise<Answer>
+  signal: AbortSignal, mcpUrl?: string) => Promise<Answer>
 
 export interface ServerDeps {
   key: () => string
@@ -26,6 +28,8 @@ export interface ServerDeps {
   models: () => Promise<{ id: string; owner: SubscriptionId }[]>
   /** App version, shown in the OpenAPI description. */
   version?: string
+  /** How long a function-calling session waits for its caller (tests shorten it). */
+  bridgeIdleMs?: number
 }
 
 export const newKey = (): string => `adp-${randomBytes(24).toString('base64url')}`
@@ -45,17 +49,46 @@ interface ChatBody {
   stream?: unknown
   stream_options?: { include_usage?: boolean }
   tools?: unknown
+  tool_choice?: unknown
+}
+
+/** Function names as OpenAI takes them; also valid MCP tool names. */
+const FUNCTION_NAME = /^[A-Za-z0-9_-]{1,64}$/
+/** Subscriptions whose tool can call the caller's functions (through the bridge). */
+export const FUNCTION_CALLING: SubscriptionId[] = ['claude', 'codex']
+
+/** The functions the caller offers, or why they cannot be used. `tool_choice: "none"` offers none. */
+export function readTools(body: ChatBody): ClientTool[] | string {
+  if (body.tools === undefined || body.tools === null || body.tool_choice === 'none') return []
+  if (!Array.isArray(body.tools)) return 'tools must be an array'
+  const tools: ClientTool[] = []
+  for (const t of body.tools as { type?: unknown; function?: { name?: unknown; description?: unknown; parameters?: unknown } }[]) {
+    if (t?.type !== 'function' || !t.function) return 'only tools of type "function" are supported'
+    const { name, description, parameters } = t.function
+    if (typeof name !== 'string' || !FUNCTION_NAME.test(name)) return `invalid function name ${JSON.stringify(name)}`
+    if (tools.some((x) => x.name === name)) return `function ${name} is listed twice`
+    const schema = parameters && typeof parameters === 'object' && !Array.isArray(parameters) ? parameters as Record<string, unknown> : {}
+    tools.push({ name, description: typeof description === 'string' ? description : '', parameters: { type: 'object', properties: {}, ...schema } })
+  }
+  return tools
+}
+
+/** The tool results the conversation ends with: what the caller brings back after `tool_calls`. */
+export function trailingResults(messages: ChatTurn[]): ToolResult[] {
+  const results: ToolResult[] = []
+  for (let i = messages.length - 1; i >= 0 && messages[i].role === 'tool'; i--) {
+    results.unshift({ id: messages[i].toolCallId ?? '', content: messages[i].content })
+  }
+  return results
 }
 
 /** The conversation of a chat completions request, or why it cannot be answered. */
 export function readMessages(body: ChatBody): ChatTurn[] | string {
   if (!Array.isArray(body.messages) || !body.messages.length) return 'messages must be a non-empty array'
-  if (Array.isArray(body.tools) && body.tools.length) return 'tools (function calling) are not supported: the subscription tools answer with text only'
   const turns: ChatTurn[] = []
-  for (const m of body.messages as { role?: unknown; content?: unknown }[]) {
+  for (const m of body.messages as { role?: unknown; content?: unknown; tool_calls?: unknown; tool_call_id?: unknown }[]) {
     const role = m?.role
-    if (role === 'tool' || role === 'function') return 'tool messages are not supported'
-    if (role !== 'system' && role !== 'developer' && role !== 'user' && role !== 'assistant') return `unknown role ${String(role)}`
+    if (role !== 'system' && role !== 'developer' && role !== 'user' && role !== 'assistant' && role !== 'tool') return `unknown role ${String(role)}`
     let content = ''
     if (typeof m.content === 'string') content = m.content
     else if (Array.isArray(m.content)) {
@@ -63,7 +96,19 @@ export function readMessages(body: ChatBody): ChatTurn[] | string {
       if (parts.some((p) => p?.type !== 'text')) return 'only text content is supported'
       content = parts.map((p) => p.text ?? '').join('')
     } else if (m.content != null) return 'message content must be a string or an array of text parts'
-    turns.push({ role, content })
+    const turn: ChatTurn = { role, content }
+    if (role === 'tool') {
+      if (typeof m.tool_call_id !== 'string') return 'a tool message needs tool_call_id'
+      turn.toolCallId = m.tool_call_id
+    }
+    if (role === 'assistant' && Array.isArray(m.tool_calls)) {
+      turn.toolCalls = (m.tool_calls as { id?: unknown; function?: { name?: unknown; arguments?: unknown } }[]).map((c) => ({
+        id: String(c?.id ?? ''),
+        name: String(c?.function?.name ?? ''),
+        arguments: typeof c?.function?.arguments === 'string' ? c.function.arguments : JSON.stringify(c?.function?.arguments ?? {})
+      }))
+    }
+    turns.push(turn)
   }
   if (!turns.some((t) => t.role === 'user' && t.content)) return 'messages need at least one user message with text'
   return turns
@@ -113,6 +158,8 @@ async function readBody(req: IncomingMessage): Promise<string> {
 
 export class ApiServer extends EventEmitter {
   private server: Server | null = null
+  /** Function calling through the tools' MCP support (bridge.ts). */
+  readonly bridge: ToolBridge
   private waiting: (() => void)[] = []
   active = 0
   served = 0
@@ -120,6 +167,7 @@ export class ApiServer extends EventEmitter {
 
   constructor(private readonly deps: ServerDeps) {
     super()
+    this.bridge = new ToolBridge(() => `http://127.0.0.1:${this.port}`, deps.bridgeIdleMs)
   }
 
   /** The port actually listened on (useful with port 0). */
@@ -151,6 +199,7 @@ export class ApiServer extends EventEmitter {
     const server = this.server
     if (!server) return
     this.server = null
+    this.bridge.stopAll()
     server.closeAllConnections()
     await new Promise<void>((resolve) => server.close(() => resolve()))
     this.emit('change')
@@ -184,6 +233,8 @@ export class ApiServer extends EventEmitter {
       const models = authorized ? await this.deps.models().catch(() => []) : []
       return sendJson(res, 200, openApiSpec(`http://127.0.0.1:${this.port}/v1`, this.deps.version ?? '0.0.0', models.map((m) => m.id)))
     }
+    // The bridge's MCP endpoint for one tool process; its unguessable path is the key.
+    if (path.startsWith('/mcp/')) return this.bridge.mcp(path.slice(5), req, res)
     if (!authorized) {
       return apiError(res, 401, 'Missing or wrong API key: send the key from the API tab as "Authorization: Bearer <key>"', 'authentication_error', 'invalid_api_key')
     }
@@ -211,6 +262,11 @@ export class ApiServer extends EventEmitter {
     if (!target) return apiError(res, 404, `Unknown model ${String(body.model)}: use one from GET /v1/models, e.g. claude/sonnet`, 'invalid_request_error', 'model_not_found')
     const messages = readMessages(body)
     if (typeof messages === 'string') return apiError(res, 400, messages)
+    const tools = readTools(body)
+    if (typeof tools === 'string') return apiError(res, 400, tools)
+    if (tools.length && !FUNCTION_CALLING.includes(target.id)) {
+      return apiError(res, 400, `tools (function calling) are not supported with ${target.id}: use claude or codex`, 'invalid_request_error', 'tools_not_supported')
+    }
 
     const id = `chatcmpl-${randomUUID()}`
     const created = Math.floor(Date.now() / 1000)
@@ -226,7 +282,7 @@ export class ApiServer extends EventEmitter {
     this.emit('change')
     let started = false
     try {
-      const answer = await this.deps.answer(target.id, target.model, messages, (text) => {
+      const onDelta = (text: string): void => {
         if (!stream) return
         if (!started) {
           started = true
@@ -234,7 +290,14 @@ export class ApiServer extends EventEmitter {
           res.write(chunk({ role: 'assistant', content: '' }, null))
         }
         res.write(chunk({ content: text }, null))
-      }, controller.signal)
+      }
+      // With functions: carry on the session waiting for these results, or start one for this conversation.
+      const answer = !tools.length
+        ? await this.deps.answer(target.id, target.model, messages, onDelta, controller.signal)
+        : (await this.bridge.resume(trailingResults(messages), onDelta, controller.signal))
+          ?? await this.bridge.start(tools, (mcpUrl, delta, signal) => this.deps.answer(target.id, target.model, messages, delta, signal, mcpUrl),
+            onDelta, controller.signal)
+      const toolCalls = answer.toolCalls?.map((c, index) => ({ index, id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } }))
       const usage = { prompt_tokens: answer.usage.inputTokens, completion_tokens: answer.usage.outputTokens,
         total_tokens: answer.usage.inputTokens + answer.usage.outputTokens }
       this.served++
@@ -244,13 +307,20 @@ export class ApiServer extends EventEmitter {
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
           res.write(chunk({ role: 'assistant', content: '' }, null))
         }
+        if (toolCalls) res.write(chunk({ tool_calls: toolCalls }, null))
         res.write(chunk({}, answer.finish))
         if (body.stream_options?.include_usage) res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [], usage })}\n\n`)
         res.end('data: [DONE]\n\n')
       } else {
         sendJson(res, 200, {
           id, object: 'chat.completion', created, model,
-          choices: [{ index: 0, message: { role: 'assistant', content: answer.text }, finish_reason: answer.finish }],
+          choices: [{
+            index: 0,
+            message: toolCalls
+              ? { role: 'assistant', content: answer.text || null, tool_calls: toolCalls.map(({ index: _, ...c }) => c) }
+              : { role: 'assistant', content: answer.text },
+            finish_reason: answer.finish
+          }],
           usage
         })
       }
