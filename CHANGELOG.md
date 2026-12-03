@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.12 — 2026-12-03
+
+Changes since 0.2.11.
+
+- Restart after an update without app.relaunch() (#15) (50afe47)
+
 ## 0.2.11 — 2026-12-03
 
 Changes since 0.2.10.
