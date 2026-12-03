@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.11 — 2026-12-03
+
+Changes since 0.2.10.
+
+- Accept images in the local API for Claude and Codex (#14) (edaaa26)
+
 ## 0.2.10 — 2026-12-03
 
 Changes since 0.2.9.
