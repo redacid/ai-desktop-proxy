@@ -85,7 +85,7 @@ print(reply.choices[0].message.content)
 | Endpoint | What |
 |---|---|
 | `GET /v1/models` | Models of the installed, logged-in subscriptions |
-| `POST /v1/chat/completions` | An answer, at once or streamed (`"stream": true`), with function calling for Claude and Codex |
+| `POST /v1/chat/completions` | An answer, at once or streamed (`"stream": true`), with function calling and images for Claude and Codex |
 | `GET /docs` | Swagger UI: browse the API and try requests from the browser |
 | `GET /openapi.json` | The OpenAPI 3.1 description, for code generators and API clients |
 
@@ -118,7 +118,23 @@ within 10 minutes, the app stops that process; a later request then starts a new
 Functions run in the program that sent them, never on this computer by the tool. Gemini models answer requests with
 `tools` with an error for now.
 
-**Limits.** Text only: images and audio are refused with an error. `temperature`,
+### Images
+
+`claude/…` and `codex/…` models also read images, sent the OpenAI way as `image_url` parts with a base64 `data:` URL
+(PNG, JPEG, GIF or WebP):
+
+```json
+{"role": "user", "content": [
+  {"type": "text", "text": "What is on this screenshot?"},
+  {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KG…"}}
+]}
+```
+
+The app does not download images from web addresses (`https://…`); send the image itself. A request may be up to 32 MB.
+Claude Code gets the images inside its prompt; Codex gets them as files attached to the prompt, written into the
+request's own temporary folder and deleted with it. Gemini models answer images with an error for now.
+
+**Limits.** Audio and file parts are refused with an error. `temperature`,
 `max_tokens` and similar options are accepted but ignored, because the tools do not take them. Claude Code streams
 its answer as it writes; Codex and Gemini CLI send it in one piece at the end. Token counts come from the tools
 (Gemini CLI reports none).

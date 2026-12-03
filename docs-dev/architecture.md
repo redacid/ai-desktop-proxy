@@ -163,6 +163,13 @@ the written-out conversation. A session idle for 10 minutes, a cancelled request
 at most 8 sessions wait at once (the oldest idle one goes). The process may run for up to 2 hours. Gemini CLI is not
 wired up yet: requests with `tools` for it get 400.
 
+Images (`image_url` parts) are accepted only as base64 `data:` URLs of PNG, JPEG, GIF or WebP: the API never fetches a
+URL, so a request cannot make it reach other hosts. `readMessages` replaces each with `[image N]` in the text and keeps
+the data on the turn. Claude Code then gets `--input-format stream-json` and one user message whose content blocks are
+the transcript text followed by the images; Codex gets the images written into the request's temporary folder and
+attached with `--image` (its `view_image` tool, which could read any file, stays off). Gemini CLI could only read them
+through its file tools, which stay off, so images for it get 400. The body limit is 32 MB.
+
 "Your own login" leaves `CLAUDE_CONFIG_DIR`/`CODEX_HOME`/`GEMINI_CLI_HOME` alone; "the app's login" points them at
 `<userData>/subscriptions/<id>`. The app never logs the user's own tool login in or out, and writes Gemini's
 `security.auth.selectedType` only in its own folder. Installing a missing CLI runs `npm install --global --prefix

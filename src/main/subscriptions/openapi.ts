@@ -19,8 +19,9 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
       title: 'AI Desktop Proxy local API',
       version,
       description: 'OpenAI-compatible API on this computer. Each request is answered by a subscription\'s own command-line tool '
-        + '(Claude Code, Codex CLI, Gemini CLI) with the account it is logged in with. Text only (images are refused). '
-        + 'Function calling (`tools`) works with `claude` and `codex` models. '
+        + '(Claude Code, Codex CLI, Gemini CLI) with the account it is logged in with. '
+        + 'Function calling (`tools`) and images (`image_url` parts with base64 `data:` URLs) work with `claude` and `codex` models; '
+        + 'audio and files are refused. '
         + 'Sampling options such as `temperature` and `max_tokens` are accepted and ignored.',
       license: { name: 'MIT', url: 'https://github.com/redacid/ai-desktop-proxy/blob/main/LICENSE' }
     },
@@ -107,7 +108,23 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
             content: {
               oneOf: [
                 { type: 'string' },
-                { type: 'array', items: { type: 'object', required: ['type', 'text'], properties: { type: { const: 'text' }, text: { type: 'string' } } } },
+                {
+                  type: 'array',
+                  items: {
+                    oneOf: [
+                      { type: 'object', required: ['type', 'text'], properties: { type: { const: 'text' }, text: { type: 'string' } } },
+                      {
+                        type: 'object',
+                        required: ['type', 'image_url'],
+                        description: 'claude and codex models only. PNG, JPEG, GIF or WebP as a base64 data: URL; web URLs are refused.',
+                        properties: {
+                          type: { const: 'image_url' },
+                          image_url: { type: 'object', required: ['url'], properties: { url: { type: 'string', pattern: '^data:image/(png|jpeg|gif|webp);base64,' } } }
+                        }
+                      }
+                    ]
+                  }
+                },
                 { type: 'null' }
               ]
             }
