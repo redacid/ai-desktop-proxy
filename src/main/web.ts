@@ -30,6 +30,18 @@ export interface WebOptions {
   handlers: Record<string, Handler>
   /** Password for the login page; null turns authentication off (only behind something that does it). */
   password: string | null
+  /**
+   * Host names the interface answers besides 127.0.0.1, localhost and [::1] (ingress and Service names), any port.
+   * Others get 421, so a page cannot reach the interface by pointing its own domain at it (DNS rebinding).
+   */
+  allowedHosts?: string[]
+}
+
+/** The Host header names this machine or one of the allowed names, with any port. */
+export function webHostAllowed(host: string | undefined, extra: string[] = []): boolean {
+  if (!host) return false
+  const name = host.toLowerCase().replace(/:\d+$/, '')
+  return ['127.0.0.1', 'localhost', '[::1]', ...extra.map((e) => e.toLowerCase())].includes(name)
 }
 
 const digest = (s: string): Buffer => createHash('sha256').update(s).digest()
@@ -167,7 +179,9 @@ export class WebServer {
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const path = (req.url ?? '/').split('?')[0]
+    // Probes come by the pod's IP; the answer says nothing.
     if (path === '/healthz') return send(res, 200, 'ok', 'text/plain')
+    if (!webHostAllowed(req.headers.host, this.opts.allowedHosts)) return json(res, 421, { error: 'unknown host name' })
     if (req.method === 'POST' && !this.sameOrigin(req)) return json(res, 403, { error: 'cross-site request refused' })
 
     if (this.opts.password !== null && path === '/login') {

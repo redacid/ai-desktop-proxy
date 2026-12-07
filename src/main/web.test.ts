@@ -1,9 +1,10 @@
+import { request } from 'node:http'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { IPC } from '@shared/ipc'
-import { passwordMatches, WebServer } from './web'
+import { passwordMatches, webHostAllowed, WebServer } from './web'
 
 const PASSWORD = 'correct-horse-battery-staple'
 let web: WebServer | null = null
@@ -45,6 +46,23 @@ const rpc = (base: string, channel: string, args: unknown[], cookie = ''): Promi
   fetch(`${base}/rpc/${channel}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(args) })
 
 describe('WebServer', () => {
+  it('answers only local names and the configured ones (DNS rebinding)', async () => {
+    expect(webHostAllowed('127.0.0.1:8080')).toBe(true)
+    expect(webHostAllowed('LOCALHOST')).toBe(true)
+    expect(webHostAllowed('evil.example:8080')).toBe(false)
+    expect(webHostAllowed('proxy.example.com', ['Proxy.Example.com'])).toBe(true)
+    expect(webHostAllowed('proxy.example.com.evil.example', ['proxy.example.com'])).toBe(false)
+    expect(webHostAllowed(undefined)).toBe(false)
+    const base = await start(null)
+    const get = (host: string, path: string): Promise<number> => new Promise((resolve, reject) => {
+      request({ host: '127.0.0.1', port: web!.port!, path, headers: { host } }, (res) => { res.resume(); resolve(res.statusCode!) })
+        .on('error', reject).end()
+    })
+    expect(await get('evil.example', '/')).toBe(421)
+    expect(await get('evil.example', '/healthz')).toBe(200)
+    expect((await fetch(`${base}/`)).status).toBe(200)
+  })
+
   it('compares passwords in constant time', () => {
     expect(passwordMatches('a', 'a')).toBe(true)
     expect(passwordMatches('a', 'ab')).toBe(false)

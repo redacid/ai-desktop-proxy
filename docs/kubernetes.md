@@ -98,7 +98,7 @@ room for images.
 | `web.ingress.*`, `api.ingress.*` | off | Ingress for the interface and for the API: `className`, `annotations`, `hosts`, `tls` |
 | `web.service.*`, `api.service.*` | ClusterIP 8080 / 8879 | Service type, port and annotations |
 | `api.port` | `8879` | The port the app's API listens on; keep it equal to the port on the API tab |
-| `api.allowedHosts` | empty | More host names the API accepts (see below) |
+| `api.allowedHosts`, `web.allowedHosts` | empty | More host names the API or the web interface accepts (see below) |
 | `api.publicUrl` | first API ingress host | The address shown on the API tab |
 | `persistence.size` / `storageClass` / `existingClaim` | `10Gi` / default / empty | The data volume |
 | `resources` | 256 MiB requested, 4 GiB limit | Each request runs a CLI process, up to four at once; headroom needs more |
@@ -139,6 +139,9 @@ reached by: the API ingress hosts, the API Service's names inside the cluster
 (`adp-ai-desktop-proxy-api`, `adp-ai-desktop-proxy-api.ai`, `…ai.svc`, `…ai.svc.cluster.local`) and
 `api.allowedHosts`. Requests with any other `Host` get `421`. Every request still needs the API key.
 
+The web interface follows the same rule with its own names: `127.0.0.1` and `localhost` (for a port-forward), the
+web ingress hosts, the web Service's names and `web.allowedHosts`.
+
 From other pods in the cluster, use `http://adp-ai-desktop-proxy-api.ai.svc:8879/v1`.
 
 ## Without Kubernetes
@@ -156,6 +159,7 @@ docker run -d --name ai-desktop-proxy -p 127.0.0.1:8080:8080 -p 127.0.0.1:8879:8
 | `ADP_WEB_PASSWORD` / `ADP_WEB_PASSWORD_FILE` | required | The web interface's password, or a file holding it |
 | `ADP_WEB_AUTH` | | `none` turns the sign-in off (only behind something that signs users in) |
 | `ADP_WEB_HOST`, `ADP_WEB_PORT` | `0.0.0.0`, `8080` | Where the interface listens |
+| `ADP_WEB_ALLOWED_HOSTS` | empty | Comma-separated host names the interface accepts besides `127.0.0.1` and `localhost` |
 | `ADP_API_HOST` | `0.0.0.0` in the image | Where the API listens (its port is set on the API tab) |
 | `ADP_API_ALLOWED_HOSTS` | empty | Comma-separated host names the API accepts besides `127.0.0.1` and `localhost` |
 | `ADP_API_PUBLIC_URL` | empty | The API's address shown on the API tab |

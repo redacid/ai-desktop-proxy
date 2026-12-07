@@ -40,7 +40,10 @@ no answer in ten minutes, the answer is no, so nothing that needs a confirmation
 The web interface signs users in with a password (`ADP_WEB_PASSWORD`, from a Secret in the chart), compared in
 constant time on SHA-256 digests; sessions are random 32-byte ids in memory (a restart signs everyone out), cookie
 `HttpOnly; SameSite=Strict` (and `Secure` behind HTTPS). A `POST` whose `Origin` is not the request's host is refused,
-RPC needs `application/json`, and only channels in `handlers()` (own properties) are callable.
+RPC needs `application/json`, and only channels in `handlers()` (own properties) are callable. Like the API, the
+interface answers only Host names that are local or listed (`ADP_WEB_ALLOWED_HOSTS`: the chart's web ingress hosts and
+web Service names), with 421 otherwise, so DNS rebinding cannot reach it even with sign-in turned off; `/healthz`
+is exempt because kubelet probes by the pod's IP.
 
 The API's protection against DNS rebinding stays: `ApiExposure.allowedHosts` (`ADP_API_ALLOWED_HOSTS`) adds exact host
 names, with any port, to 127.0.0.1/localhost/[::1] on our port. The chart fills it with the API ingress hosts and the

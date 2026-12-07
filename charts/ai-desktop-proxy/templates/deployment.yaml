@@ -46,6 +46,8 @@ spec:
           env:
             - name: ADP_WEB_PORT
               value: {{ .Values.web.port | quote }}
+            - name: ADP_WEB_ALLOWED_HOSTS
+              value: {{ include "adp.webAllowedHosts" . | quote }}
             - name: ADP_API_HOST
               value: "0.0.0.0"
             - name: ADP_API_ALLOWED_HOSTS

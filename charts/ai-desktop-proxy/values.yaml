@@ -13,6 +13,9 @@ fullnameOverride: ""
 # The web interface (the app's tabs: proxy, headroom, API, logins, settings).
 web:
   port: 8080
+  # Host names the interface accepts besides the ingress hosts, this release's web Service names and
+  # localhost (port-forward), which are added automatically. Others get 421, against DNS rebinding.
+  allowedHosts: []
   auth:
     # Sign-in with a password, checked by the app itself. Turn it off only when something in front of the
     # interface signs users in AND nothing else in the cluster can reach the web Service.

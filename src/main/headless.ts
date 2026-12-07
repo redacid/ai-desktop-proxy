@@ -15,6 +15,7 @@ import { WebServer } from './web'
  *
  * - ADP_WEB_HOST / ADP_WEB_PORT: the web interface (default 0.0.0.0:8080)
  * - ADP_WEB_PASSWORD or ADP_WEB_PASSWORD_FILE: its password; ADP_WEB_AUTH=none turns the login off
+ * - ADP_WEB_ALLOWED_HOSTS: comma-separated Host names the web interface accepts besides 127.0.0.1/localhost
  * - ADP_API_HOST: where the local API listens (default 127.0.0.1; 0.0.0.0 in a pod)
  * - ADP_API_ALLOWED_HOSTS: comma-separated Host names the API accepts besides 127.0.0.1/localhost
  * - ADP_API_PUBLIC_URL: the API's address as callers see it, shown on the API tab
@@ -75,7 +76,7 @@ async function main(): Promise<void> {
     [IPC.updatePreferences]: noUpdates,
     [IPC.updateAction]: noUpdates
   }
-  web = new WebServer({ rendererDir: join(root, 'out', 'renderer'), handlers, password: password() })
+  web = new WebServer({ rendererDir: join(root, 'out', 'renderer'), handlers, password: password(), allowedHosts: list(env.ADP_WEB_ALLOWED_HOSTS) })
   const server = web
   core.on('status', (s) => server.broadcast(IPC.statusChanged, s))
   core.on('api', (s) => server.broadcast(IPC.apiChanged, s))

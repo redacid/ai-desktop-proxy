@@ -45,6 +45,16 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- join "," (concat $hosts .Values.api.allowedHosts | uniq) }}
 {{- end }}
 
+{{/* Host names the web interface accepts: its ingress hosts, this release's web Service names and any extra ones. */}}
+{{- define "adp.webAllowedHosts" -}}
+{{- $svc := printf "%s-web" (include "adp.fullname" .) -}}
+{{- $hosts := list $svc (printf "%s.%s" $svc .Release.Namespace) (printf "%s.%s.svc" $svc .Release.Namespace) (printf "%s.%s.svc.cluster.local" $svc .Release.Namespace) -}}
+{{- if .Values.web.ingress.enabled }}
+{{- range .Values.web.ingress.hosts }}{{ $hosts = append $hosts .host }}{{ end }}
+{{- end }}
+{{- join "," (concat $hosts .Values.web.allowedHosts | uniq) }}
+{{- end }}
+
 {{- define "adp.apiPublicUrl" -}}
 {{- if .Values.api.publicUrl }}
 {{- .Values.api.publicUrl }}
