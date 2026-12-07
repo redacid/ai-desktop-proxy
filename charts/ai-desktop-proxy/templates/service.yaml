@@ -1,0 +1,22 @@
+{{- range $part := list "web" "api" }}
+{{- $v := index $.Values $part }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "adp.fullname" $ }}-{{ $part }}
+  labels:
+    {{- include "adp.labels" $ | nindent 4 }}
+  {{- with $v.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $v.service.type }}
+  selector:
+    {{- include "adp.selectorLabels" $ | nindent 4 }}
+  ports:
+    - name: {{ $part }}
+      port: {{ $v.service.port }}
+      targetPort: {{ $part }}
+{{- end }}

@@ -19,6 +19,7 @@ import { HeadroomSettings } from './HeadroomSettings'
 import { RecentRequests } from './RecentRequests'
 import { Api } from './Api'
 import { Tools } from './Tools'
+import { ConfirmDialog } from './ConfirmDialog'
 
 const int = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
 const usd = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
@@ -208,10 +209,10 @@ function SettingsPanel({ onSaved, headroomExternal }: {
         <input type="checkbox" checked={form.autoRepair} onChange={(e) => set('autoRepair', e.target.checked)} />
         <span>Restore proxy settings when they disappear from a routed client's config</span>
       </label>
-      <label className="check">
+      {window.api.platform === 'desktop' && <label className="check">
         <input type="checkbox" checked={form.autostart} onChange={(e) => set('autostart', e.target.checked)} />
         <span>Start at login, hidden in the tray</span>
-      </label>
+      </label>}
       <HeadroomSettings value={form.headroom} onChange={(v) => set('headroom', v)} external={headroomExternal} />
       <div className="actions">
         <button type="submit" className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
@@ -278,7 +279,9 @@ function Stats({ stats }: { stats: CompressorStats }): React.JSX.Element {
 }
 
 type Tab = 'overview' | 'savings' | 'tools' | 'api' | 'settings'
-const TABS: [Tab, string][] = [['overview', 'Overview'], ['savings', 'Savings'], ['tools', 'Tools'], ['api', 'API'], ['settings', 'Settings']]
+// The server build has no clients in its container, so no client tools either.
+const TABS: [Tab, string][] = ([['overview', 'Overview'], ['savings', 'Savings'], ['tools', 'Tools'], ['api', 'API'], ['settings', 'Settings']] as [Tab, string][])
+  .filter(([id]) => id !== 'tools' || window.api.platform === 'desktop')
 
 const SUMMARY: Record<AppStatus['overall'], string> = {
   ok: 'Everything is running. Routed clients go through the local compressor.',
@@ -373,6 +376,7 @@ export function App(): React.JSX.Element {
         </div>
         <div className="top-actions">
           <CheckNow onStatus={setStatus} />
+          {window.api.platform === 'server' && <form method="post" action="/logout"><button type="submit">Sign out</button></form>}
         </div>
       </header>
       <nav className="tabs" role="tablist">
@@ -458,6 +462,7 @@ export function App(): React.JSX.Element {
             <h2>No savings to show yet</h2>
             <p className="detail">headroom is not answering at the configured URL. Start it on the Overview tab, then send a few requests through the proxy.</p>
           </section>)}
+      <ConfirmDialog />
       <footer>
         {appUpdate && <>AI Desktop Proxy v{appUpdate.currentVersion} · </>}Last check: {status.checkedAt ? new Date(status.checkedAt).toLocaleTimeString() : 'never'}
       </footer>

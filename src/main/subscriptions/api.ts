@@ -31,6 +31,17 @@ export interface SubscriptionApiDeps {
   version?: string
   /** Our proxy's route for this tool when the proxy is up, or null to go direct. */
   route?: (id: SubscriptionId) => Promise<ProxyEnv | null>
+  /** How a container exposes the API; unset on the desktop (127.0.0.1 and local Host names only). */
+  exposure?: ApiExposure
+}
+
+export interface ApiExposure {
+  /** Address to listen on, e.g. 0.0.0.0 in a pod. */
+  host: string
+  /** Host names accepted besides 127.0.0.1/localhost (ingress and Service names). */
+  allowedHosts: string[]
+  /** The address callers use, shown on the API tab instead of http://127.0.0.1:<port>. */
+  publicUrl?: string
 }
 
 /** The API server, its settings and the subscriptions behind it, as one piece for the main process. */
@@ -44,6 +55,7 @@ export class SubscriptionApi extends EventEmitter {
     this.server = new ApiServer({
       key: () => this.deps.prefs().key,
       version: deps.version,
+      allowedHosts: deps.exposure?.allowedHosts,
       models: async () => (await this.subscriptionInfos()).flatMap((s) =>
         s.program && s.loggedIn !== false ? [{ id: s.id, owner: s.id }, ...s.models.map((m) => ({ id: m.id, owner: s.id }))] : []),
       answer: async (id, model, messages, onDelta, signal, mcpUrl) => {
@@ -86,13 +98,14 @@ export class SubscriptionApi extends EventEmitter {
 
   async state(force = false): Promise<ApiState> {
     const { key, ...prefs } = this.deps.prefs()
+    const base = this.deps.exposure?.publicUrl?.replace(/\/+$/, '') || `http://127.0.0.1:${prefs.port}`
     return {
       ...prefs,
       key,
       listening: this.server.listening,
       error: this.error,
-      baseUrl: `http://127.0.0.1:${prefs.port}/v1`,
-      docsUrl: `http://127.0.0.1:${prefs.port}/docs`,
+      baseUrl: `${base}/v1`,
+      docsUrl: `${base}/docs`,
       active: this.server.active,
       served: this.server.served,
       lastError: this.server.lastError,
@@ -110,7 +123,7 @@ export class SubscriptionApi extends EventEmitter {
       return
     }
     try {
-      await this.server.start(prefs.port)
+      await this.server.start(prefs.port, this.deps.exposure?.host)
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code
       const owner = code === 'EADDRINUSE' ? await this.deps.portOwner(prefs.port).catch(() => null) : null

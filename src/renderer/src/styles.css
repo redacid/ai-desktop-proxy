@@ -303,3 +303,11 @@ button.danger { color: var(--down); border-color: color-mix(in srgb, var(--down)
 .tool-chips li.model { background: color-mix(in srgb, var(--accent) 14%, var(--card)); border-color: color-mix(in srgb, var(--accent) 30%, transparent); font-family: ui-monospace, monospace; }
 .card.api, .card.subscription { margin-bottom: 12px; }
 .card.api .health { text-transform: none; }
+
+/* Server build: confirmations in the browser instead of native dialogs. */
+dialog.confirm { max-width: 560px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); box-shadow: var(--shadow); padding: 20px 22px; }
+dialog.confirm::backdrop { background: rgb(0 0 0 / 45%); }
+dialog.confirm h2 { margin: 0 0 8px; font-size: 16px; }
+dialog.confirm .detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog.confirm .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.top-actions form { display: inline; }

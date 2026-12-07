@@ -6,7 +6,8 @@ STAMP    := node_modules/.install-stamp
 ELECTRON := node_modules/electron/path.txt
 
 .DEFAULT_GOAL := help
-.PHONY: test-install bump version test-release icons help install dev build run run-hidden typecheck test test-addon test-legacy lint check dist dist-appimage dist-deb clean distclean
+IMAGE    ?= ghcr.io/redacid/ai-desktop-proxy:dev
+.PHONY: image run-server chart-lint test-install bump version test-release icons help install dev build run run-hidden typecheck test test-addon test-legacy lint check dist dist-appimage dist-deb clean distclean
 
 help: ## Show this list
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
@@ -49,6 +50,16 @@ test-legacy: ## Run the old settings_env.py test
 lint: typecheck ## Alias for typecheck until a linter is added
 
 check: typecheck test test-addon test-release test-install ## Everything CI should run
+
+run-server: build ## Start the server build (web interface on 127.0.0.1:8080, HOME in .server-home/); needs ADP_WEB_PASSWORD
+	HOME=$(CURDIR)/.server-home ADP_WEB_HOST=127.0.0.1 node out/main/headless.js
+
+image: ## Build the container image (IMAGE=ghcr.io/redacid/ai-desktop-proxy:dev)
+	docker build --build-arg VERSION=$$(node -p 'require("./package.json").version')-dev -t $(IMAGE) .
+
+chart-lint: ## Lint and render the Helm chart (needs helm)
+	helm lint --strict charts/ai-desktop-proxy
+	helm template t charts/ai-desktop-proxy --set web.ingress.enabled=true --set api.ingress.enabled=true > /dev/null
 
 dist: build $(ELECTRON) ## Package AppImage and deb into dist/
 	$(NODE_BIN)/electron-builder --linux

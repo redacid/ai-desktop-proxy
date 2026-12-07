@@ -1,3 +1,4 @@
+import { request } from 'node:http'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CliError } from './cli'
 import { ApiServer, hostAllowed, parseModel, readImage, readMessages, readTools, type AnswerFn } from './server'
@@ -137,12 +138,36 @@ describe('ApiServer', () => {
     expect((await fetch(`${url}/models`)).status).toBe(401)
   })
 
+  it('describes the address an ingress name was reached by', async () => {
+    server = new ApiServer({ key: () => KEY, answer: async () => ({ text: '', usage: { inputTokens: 0, outputTokens: 0 }, finish: 'stop' }),
+      models: async () => [], allowedHosts: ['api.example.com'] })
+    await server.start(0)
+    const get = (host: string): Promise<{ status: number; body: string }> => new Promise((resolve, reject) => {
+      request({ host: '127.0.0.1', port: server!.port!, path: '/openapi.json', headers: { host, 'x-forwarded-proto': 'https' } }, (res) => {
+        let body = ''
+        res.on('data', (c) => (body += c))
+        res.on('end', () => resolve({ status: res.statusCode!, body }))
+      }).on('error', reject).end()
+    })
+    const via = await get('api.example.com')
+    expect(JSON.parse(via.body).servers[0].url).toBe('https://api.example.com/v1')
+    expect((await get('evil.example')).status).toBe(421)
+  })
+
   it('refuses requests addressed to another host name (DNS rebinding)', async () => {
     expect(hostAllowed('127.0.0.1:8879', 8879)).toBe(true)
     expect(hostAllowed('LOCALHOST:8879', 8879)).toBe(true)
     expect(hostAllowed('evil.example:8879', 8879)).toBe(false)
     expect(hostAllowed('127.0.0.1:9999', 8879)).toBe(false)
     expect(hostAllowed(undefined, 8879)).toBe(false)
+    // A container adds the names its ingress and Service use; local names stay as strict as before.
+    const extra = ['api.example.com', 'ai-desktop-proxy.ai.svc']
+    expect(hostAllowed('api.example.com', 8879, extra)).toBe(true)
+    expect(hostAllowed('API.example.com:443', 8879, extra)).toBe(true)
+    expect(hostAllowed('ai-desktop-proxy.ai.svc:8879', 8879, extra)).toBe(true)
+    expect(hostAllowed('evil.example', 8879, extra)).toBe(false)
+    expect(hostAllowed('api.example.com.evil.example', 8879, extra)).toBe(false)
+    expect(hostAllowed('127.0.0.1:9999', 8879, extra)).toBe(false)
     const url = await start(async () => ({ text: '', usage: { inputTokens: 0, outputTokens: 0 }, finish: 'stop' }))
     const { request } = await import('node:http')
     const status = await new Promise<number>((resolve) => {

@@ -7,7 +7,8 @@ const SOURCE_LABEL: Record<LoginSource, string> = {
 }
 
 function copy(text: string): void {
-  void navigator.clipboard.writeText(text)
+  // The web interface over plain HTTP (no TLS on the ingress) has no clipboard API; the text stays selectable there.
+  void navigator.clipboard?.writeText(text)
 }
 
 /** One subscription: installed or not, which login it uses, logging in and out, its models. */

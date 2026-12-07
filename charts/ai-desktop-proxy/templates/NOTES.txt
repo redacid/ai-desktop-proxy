@@ -1,0 +1,26 @@
+AI Desktop Proxy {{ .Chart.AppVersion }} is starting.
+
+Web interface:
+{{- if .Values.web.ingress.enabled }}
+{{- range .Values.web.ingress.hosts }}
+  http{{ if $.Values.web.ingress.tls }}s{{ end }}://{{ .host }}/
+{{- end }}
+{{- else }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "adp.fullname" . }}-web 8080:{{ .Values.web.service.port }}
+  then open http://127.0.0.1:8080/
+{{- end }}
+{{- if .Values.web.auth.enabled }}
+
+Password:
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "adp.secretName" . }} -o jsonpath='{.data.{{ .Values.web.auth.secretKey }}}' | base64 -d; echo
+{{- else }}
+
+WARNING: the web interface has no sign-in of its own (web.auth.enabled=false). Anyone who can reach
+the {{ include "adp.fullname" . }}-web Service can install programs and use the subscriptions.
+{{- end }}
+
+OpenAI-compatible API (key on the API tab, after logging in to the subscriptions there):
+{{- with include "adp.apiPublicUrl" . }}
+  {{ . }}/v1
+{{- end }}
+  http://{{ include "adp.fullname" . }}-api.{{ .Release.Namespace }}.svc:{{ .Values.api.service.port }}/v1 (inside the cluster)

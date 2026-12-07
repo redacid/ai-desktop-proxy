@@ -29,6 +29,11 @@ export interface ServerDeps {
   models: () => Promise<{ id: string; owner: SubscriptionId }[]>
   /** App version, shown in the OpenAPI description. */
   version?: string
+  /**
+   * Extra host names accepted in the Host header, with any port: the names an ingress or a cluster Service
+   * gives the API in a container. Empty on the desktop, where only this computer's names are served.
+   */
+  allowedHosts?: string[]
   /** How long a function-calling session waits for its caller (tests shorten it). */
   bridgeIdleMs?: number
 }
@@ -146,11 +151,21 @@ function keyMatches(header: string | undefined, key: string): boolean {
   return given.length === wanted.length && timingSafeEqual(given, wanted)
 }
 
-/** The Host header names this computer: 127.0.0.1, localhost or [::1], on the port we listen on. */
-export function hostAllowed(host: string | undefined, port: number | null): boolean {
+/**
+ * The Host header names this computer (127.0.0.1, localhost or [::1] on the port we listen on), or one of the
+ * configured extra names, with or without a port.
+ */
+export function hostAllowed(host: string | undefined, port: number | null, extra: string[] = []): boolean {
   if (!host || port === null) return false
-  return ['127.0.0.1', 'localhost', '[::1]'].some((name) => host.toLowerCase() === `${name}:${port}`)
+  const h = host.toLowerCase()
+  if (['127.0.0.1', 'localhost', '[::1]'].some((name) => h === `${name}:${port}`)) return true
+  const name = h.replace(/:\d+$/, '')
+  return extra.some((e) => e.toLowerCase() === name)
 }
+
+/** True when the request came by one of the extra names (through an ingress or a Service), not by a local one. */
+const viaExtraName = (host: string | undefined, extra: string[]): boolean =>
+  !!host && extra.some((e) => e.toLowerCase() === host.toLowerCase().replace(/:\d+$/, ''))
 
 function sendJson(res: ServerResponse, status: number, data: unknown): void {
   const body = JSON.stringify(data)
@@ -206,13 +221,13 @@ export class ApiServer extends EventEmitter {
     return this.server?.listening ?? false
   }
 
-  /** Listens on 127.0.0.1:port; rejects when the port is taken. */
-  async start(port: number): Promise<void> {
+  /** Listens on host:port (127.0.0.1 unless a container exposes it); rejects when the port is taken. */
+  async start(port: number, host = '127.0.0.1'): Promise<void> {
     await this.stop()
     const server = createServer((req, res) => void this.handle(req, res))
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
-      server.listen(port, '127.0.0.1', () => {
+      server.listen(port, host, () => {
         server.off('error', reject)
         resolve()
       })
@@ -246,7 +261,8 @@ export class ApiServer extends EventEmitter {
     const path = (req.url ?? '/').split('?')[0].replace(/\/+$/, '')
     // A web page can point its own host name at 127.0.0.1 (DNS rebinding) and then read answers as same-origin;
     // only requests addressed to this computer by name or address are served.
-    if (!hostAllowed(req.headers.host, this.port)) return apiError(res, 421, 'Requests must be addressed to 127.0.0.1 or localhost', 'invalid_request_error', 'wrong_host')
+    const extra = this.deps.allowedHosts ?? []
+    if (!hostAllowed(req.headers.host, this.port, extra)) return apiError(res, 421, 'Requests must be addressed to 127.0.0.1 or localhost', 'invalid_request_error', 'wrong_host')
     const authorized = keyMatches(req.headers.authorization, this.deps.key())
     // The description and its page hold no secrets: open without the key, so a browser can show them.
     if (req.method === 'GET' && (path === '' || path === '/docs')) {
@@ -257,7 +273,10 @@ export class ApiServer extends EventEmitter {
     if (req.method === 'GET' && (path === '/openapi.json' || path === '/v1/openapi.json')) {
       // Which subscriptions are logged in is not for callers without the key; they get the static examples.
       const models = authorized ? await this.deps.models().catch(() => []) : []
-      return sendJson(res, 200, openApiSpec(`http://127.0.0.1:${this.port}/v1`, this.deps.version ?? '0.0.0', models.map((m) => m.id)))
+      // Behind an ingress the page's "Try it out" must go back the way the browser came.
+      const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'
+      const base = viaExtraName(req.headers.host, extra) ? `${proto}://${req.headers.host}/v1` : `http://127.0.0.1:${this.port}/v1`
+      return sendJson(res, 200, openApiSpec(base, this.deps.version ?? '0.0.0', models.map((m) => m.id)))
     }
     // The bridge's MCP endpoint for one tool process; its unguessable path is the key.
     if (path.startsWith('/mcp/')) return this.bridge.mcp(path.slice(5), req, res)
