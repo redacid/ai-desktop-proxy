@@ -83,6 +83,7 @@ User documentation (`docs/`, published to the site):
 | [docs/user-guide.md](docs/user-guide.md) | Using the app: cards, actions, settings, files, troubleshooting |
 | [docs/tools.md](docs/tools.md) | The optional tools and what their buttons change |
 | [docs/api.md](docs/api.md) | The local API that answers with your Claude, ChatGPT and Gemini subscriptions |
+| [docs/kubernetes.md](docs/kubernetes.md) | The API and web interface in a container: image, Helm chart, sign-in |
 
 Developer documentation (`docs-dev/`, not published):
 
@@ -98,13 +99,16 @@ Developer documentation (`docs-dev/`, not published):
 
 Done: Claude Code and Codex clients, a local OpenAI-compatible API that answers with Claude, ChatGPT and Gemini subscriptions through their CLIs (with function calling and images for Claude and Codex), Overview drawn as the live request path with its fallbacks, step-by-step "Check now", mitmproxy service with headroom fallback, headroom service with its options in Settings,
 statistics with expandable recent requests, approved tool installation/update checks and RTK client connections, settings,
-start at login. Illustrated documentation builds into GitHub Pages on release. GitHub CI validates every push; version tags publish deb/rpm releases. Not yet: package installation smoke tests, Cursor client, macOS.
+start at login, a server build for containers (web interface with sign-in, image on GHCR, Helm chart as an OCI artifact).
+Illustrated documentation builds into GitHub Pages on release. GitHub CI validates every push; version tags publish deb/rpm releases. Not yet: package installation smoke tests, Cursor client, macOS.
 Planned headroom improvements: diagnostics, quotas, detailed savings, CCR inspection and tuning; see [the roadmap](docs-dev/roadmap.md).
 
 ## CI and releases
 
 GitHub Actions runs validation, tests and a build on every push and pull request. A pushed version tag such as
 `0.1.0` additionally builds Linux x64 deb/rpm packages and publishes them in a GitHub Release after checks pass.
+The same tag pushes the container image to `ghcr.io/redacid/ai-desktop-proxy` and the Helm chart to
+`oci://ghcr.io/redacid/charts/ai-desktop-proxy` ([Kubernetes and containers](docs/kubernetes.md)).
 See [release instructions](docs-dev/development.md#github-ci-and-releases).
 
 Use `make bump` to increment the app version, or `make version VERSION=0.2.0` to also prepare CHANGELOG.md.

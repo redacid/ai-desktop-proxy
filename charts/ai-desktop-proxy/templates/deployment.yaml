@@ -1,0 +1,117 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "adp.fullname" . }}
+  labels:
+    {{- include "adp.labels" . | nindent 4 }}
+spec:
+  # One pod: the data volume is ReadWriteOnce, and the app owns its child processes and logins.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "adp.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{- if and .Values.web.auth.enabled (not .Values.web.auth.existingSecret) }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "adp.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      # Gives the CLIs time to finish an answer on shutdown.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: app
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            - name: ADP_WEB_PORT
+              value: {{ .Values.web.port | quote }}
+            - name: ADP_API_HOST
+              value: "0.0.0.0"
+            - name: ADP_API_ALLOWED_HOSTS
+              value: {{ include "adp.apiAllowedHosts" . | quote }}
+            {{- with include "adp.apiPublicUrl" . }}
+            - name: ADP_API_PUBLIC_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.web.auth.enabled }}
+            - name: ADP_WEB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "adp.secretName" . }}
+                  key: {{ .Values.web.auth.secretKey }}
+            {{- else }}
+            - name: ADP_WEB_AUTH
+              value: none
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: web
+              containerPort: {{ .Values.web.port }}
+            - name: api
+              containerPort: {{ .Values.api.port }}
+          # Only the web interface is probed: the API can be switched off on its tab without the pod being broken.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: web
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: web
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "adp.claimName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        # Every API request runs its CLI in a fresh temporary directory.
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

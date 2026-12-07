@@ -39,6 +39,7 @@ The script downloads the latest release, checks its checksum and installs it wit
 - [Interface tour](interface.md): every tab, with screenshots.
 - [User guide](user-guide.md): cards, buttons, settings, the files the app changes, and troubleshooting.
 - [Tools](tools.md): RTK, Ponytail, Chisle, Caveman, Serena, MarkItDown, Context7, Codebase Memory and ccusage.
+- [Kubernetes and containers](kubernetes.md): the API and the interface in a container image and a Helm chart.
 - [Local API](api.md): an OpenAI-compatible API on this computer that answers with your Claude, ChatGPT and Gemini
   subscriptions.
 

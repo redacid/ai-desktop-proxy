@@ -1,0 +1,12 @@
+apiVersion: v2
+name: ai-desktop-proxy
+description: "AI Desktop Proxy server build — an OpenAI-compatible API answered by Claude, ChatGPT and Gemini subscriptions, with its web interface"
+type: application
+# CI sets both to the release tag when it publishes the chart.
+version: 0.2.12
+appVersion: "0.2.12"
+icon: https://raw.githubusercontent.com/redacid/ai-desktop-proxy/main/resources/icon.png
+home: https://redacid.github.io/ai-desktop-proxy/
+sources:
+  - https://github.com/redacid/ai-desktop-proxy
+keywords: [openai, claude, codex, gemini, llm, proxy]

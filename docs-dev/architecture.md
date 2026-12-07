@@ -22,6 +22,32 @@ commands over typed IPC; it has no Node access (`contextIsolation`).
 The proxy and headroom run as **systemd user services**, not as children of the app. Quitting or crashing the app
 must never leave clients pointing at a dead proxy port, so the services outlive it.
 
+## Server build (containers)
+
+`headless.ts` runs the same `Core` without Electron, for the container image (`Dockerfile`) and the Helm chart
+(`charts/ai-desktop-proxy`). The container has no systemd user manager, so `ProxyManager` and `HeadroomService` get
+the `Supervisor`'s runner: they still write their unit files to `~/.config/systemd/user` and call `systemctl`, and
+the supervisor parses `ExecStart`/`Environment`/`UnsetEnvironment` back out of those files (inverse of
+`quoteArg`) and runs them as child processes. On start it starts every unit file it finds, as systemd does for
+enabled units. `ss` (iproute2 in the image) sees the children, so `ownsPort` and the port checks work unchanged.
+There are no client adapters (nothing in the container to route) and no `ToolManager`.
+
+The renderer is unchanged apart from `window.api.platform`: in the browser `web-api.ts` defines `window.api` over
+`fetch` and `EventSource` (the preload is absent there), and the Tools tab, start at login and app updates are hidden
+or disabled. Confirmations become `confirm:request` events answered with `confirm:answer`; with no interface open, or
+no answer in ten minutes, the answer is no, so nothing that needs a confirmation runs unconfirmed.
+
+The web interface signs users in with a password (`ADP_WEB_PASSWORD`, from a Secret in the chart), compared in
+constant time on SHA-256 digests; sessions are random 32-byte ids in memory (a restart signs everyone out), cookie
+`HttpOnly; SameSite=Strict` (and `Secure` behind HTTPS). A `POST` whose `Origin` is not the request's host is refused,
+RPC needs `application/json`, and only channels in `handlers()` (own properties) are callable.
+
+The API's protection against DNS rebinding stays: `ApiExposure.allowedHosts` (`ADP_API_ALLOWED_HOSTS`) adds exact host
+names, with any port, to 127.0.0.1/localhost/[::1] on our port. The chart fills it with the API ingress hosts and the
+API Service's cluster names. The desktop passes no exposure, so it listens on 127.0.0.1 and accepts only local
+names, as before. `/openapi.json` reached through an allowed name describes that address (with
+`X-Forwarded-Proto`), so Swagger UI's "Try it out" goes back through the ingress.
+
 ## Request path
 
 1. A client started with `HTTPS_PROXY=http://127.0.0.1:<port>` opens a `CONNECT` to mitmdump.
@@ -68,7 +94,11 @@ port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is invo
 
 | Module | Responsibility |
 |---|---|
-| `index.ts` | Wiring, IPC handlers, user actions (`runProxyAction`, `runCompressorAction`, `saveSettings`), dialogs. One service action at a time (`exclusive`) |
+| `core.ts` | `Core`: everything but the window, shared by both builds. Wiring of the managers below, user actions (`runProxyAction`, `runCompressorAction`, `saveSettings`, API actions), one service action at a time (`exclusive`), and `handlers()`: the request channels of `ipc.ts`. Asks through `CoreUi.confirm` |
+| `index.ts` | Desktop build: Electron, native dialogs, tray, window, app updates; registers `Core.handlers()` with `ipcMain` |
+| `headless.ts` | Server build (plain Node, `out/main/headless.js`): `Core` with no client adapters and no tool integrations, `Supervisor` instead of systemd, `WebServer` instead of the window; configured from `ADP_*` variables |
+| `web.ts` | `WebServer`: the built renderer over HTTP, `POST /rpc/<channel>`, one server-sent event stream for push channels and confirmations, password sign-in |
+| `proxy/supervisor.ts` | `Supervisor`: a `Runner` that answers `systemctl --user`/`journalctl --user` by running the unit files' `ExecStart` as children (`Restart=always`, logs kept in memory and printed) |
 | `clients/types.ts` | `ClientAdapter` interface, `AppliedRecord` (what we wrote into a config) |
 | `clients/claude-code.ts` | Claude Code adapter: `env` block of `~/.claude/settings.json` |
 | `clients/codex.ts` | Codex adapter: top-level `openai_base_url` in `$CODEX_HOME/config.toml` (default `~/.codex`), edited as text and checked with `smol-toml` |
@@ -231,7 +261,10 @@ These protect the user's configs and running sessions; keep them when changing c
 - Never point a client at a plain-HTTP port (Codex) unless our service's main process is seen holding it.
 - Never start a service on a port another process holds; name the process and ask before stopping it.
 - Never touch a headroom the app did not start.
-- Install anything only after the user confirms a dialog that names the command.
+- Install anything only after the user confirms a dialog that names the command. In the server build the dialog is
+  in the browser, and no open interface means no.
+- The local API accepts only local Host names on the desktop; extra names come only from the server build's
+  environment, never from the UI.
 
 ## Rename from claude-desktop-proxy
 

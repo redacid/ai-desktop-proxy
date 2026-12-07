@@ -318,7 +318,10 @@ export const IPC = {
   getApi: 'api:get',
   saveApi: 'api:save',
   apiAction: 'api:action',
-  apiChanged: 'api:changed'
+  apiChanged: 'api:changed',
+  /** Server build only (web interface): a confirmation the main process waits for, and its answer. */
+  confirmRequest: 'confirm:request',
+  confirmAnswer: 'confirm:answer'
 } as const
 
 /** What the API tab can ask for; `provider` is required for all but regenerate-key. */
@@ -327,7 +330,21 @@ export type ApiAction =
   | { action: 'login' | 'cancel-login' | 'logout' | 'install'; provider: SubscriptionId }
   | { action: 'send-code'; provider: SubscriptionId; code: string }
 
+/** A question the server build asks in the browser where the desktop shows a native dialog. */
+export interface ConfirmRequest {
+  id: string
+  message: string
+  detail: string
+  /** Label of the OK button. */
+  ok: string
+}
+
 export interface Api {
+  /** `desktop`: the Electron window; `server`: the web interface of the container build (no clients, tools or tray). */
+  readonly platform: 'desktop' | 'server'
+  /** Server build: questions to show; `null` closes one answered elsewhere. Never fires on the desktop. */
+  onConfirm(listener: (request: ConfirmRequest | null, id: string) => void): () => void
+  answerConfirm(id: string, ok: boolean): Promise<void>
   getUpdate(): Promise<AppUpdateState>
   updateAction(action: 'check' | 'download' | 'install'): Promise<AppUpdateState>
   updatePreferences(preferences: UpdatePreferences): Promise<AppUpdateState>

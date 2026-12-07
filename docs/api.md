@@ -149,3 +149,6 @@ The API listens on `127.0.0.1` only, and every request needs the key, because an
 can reach the port. Requests must be addressed to `127.0.0.1`, `localhost` or `[::1]` with the API's port; others
 get `421`, so a web page cannot reach the API by pointing its own domain at this computer. **New key** makes a new one; programs using the old key stop working. The key is stored in
 `~/.config/ai-desktop-proxy/state.json`.
+
+In a [container](kubernetes.md) the API also listens on the pod's network and accepts the host names of its ingress
+and Service; every other name still gets `421`.

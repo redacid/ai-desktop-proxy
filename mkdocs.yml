@@ -17,6 +17,7 @@ nav:
   - User guide: user-guide.md
   - Tools: tools.md
   - Local API: api.md
+  - Kubernetes and containers: kubernetes.md
 theme:
   name: mkdocs
   color_mode: auto

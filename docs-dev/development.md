@@ -15,6 +15,9 @@ Linux, Node.js 22+, npm, Python 3 (addon tests). `make` with no target lists eve
 | `make test-addon` | Python tests for the mitmproxy addon (no mitmproxy needed) |
 | `make check` | typecheck + test + test-addon: run before every commit |
 | `make dist`, `dist-appimage`, `dist-deb` | electron-builder packages into `dist/`; default targets: AppImage, deb, rpm |
+| `make run-server` | Build, then start the server build on 127.0.0.1:8080 with `HOME=.server-home/` (set `ADP_WEB_PASSWORD`) |
+| `make image` | Build the container image (`IMAGE=…` to rename) |
+| `make chart-lint` | `helm lint --strict` and `helm template` for `charts/ai-desktop-proxy` |
 | `make icons` | Regenerate every icon (SVG sources and PNGs) from `scripts/icons.mjs` |
 | `make clean`, `make distclean` | Remove `out/` and `dist/`; also `node_modules` |
 
@@ -32,6 +35,8 @@ resources/              icons and the mitmproxy addon (shipped as extraResources
 scripts/icons.mjs       icon generator
 examples/               sample headroom /stats-history and /transformations/feed responses used by tests
 legacy/                 original cdp.sh + settings_env.py, reference only
+charts/ai-desktop-proxy Helm chart for the server build
+Dockerfile              container image of the server build (headless.js, the three CLIs, uv)
 docs/                   user documentation, published to GitHub Pages
 docs-dev/               architecture, roadmap and this file; not published
 ```
@@ -83,6 +88,13 @@ A container without a systemd user session can still drive the whole app:
    Stop/Start → change the port in Settings, and assert on the scratch `settings.json`.
 
 Kill leftover `mitmdump`/`headroom` processes between runs; a stale one on the port makes the next run fail.
+
+The server build needs neither of these: it supervises the services itself. `make image`, then
+`docker run -e ADP_WEB_PASSWORD=… -p 127.0.0.1:8080:8080 ghcr.io/redacid/ai-desktop-proxy:dev` and drive it in a
+browser, or with `curl` against `/login` and `/rpc/<channel>` (JSON array of arguments). For Kubernetes, load the
+image into kind (`kind load docker-image`), install the chart with `image.pullPolicy=Never`, and reach the ingresses
+through a port-forward to the controller with the right `Host` header. kind copies `HTTPS_PROXY` from the shell into
+its node: create the cluster with the proxy variables unset when they point at this app's proxy on 127.0.0.1.
 
 ## Adding a client (Cursor, …)
 
@@ -139,6 +151,14 @@ To release a committed revision, push it and its version tag:
 git tag 0.1.0
 git push origin 0.1.0
 ```
+
+The same tag also runs `.github/workflows/container.yml`: it pushes the image to `ghcr.io/redacid/ai-desktop-proxy`
+(`<version>` and `latest`) and the chart, packaged with the tag as its version and appVersion, to
+`oci://ghcr.io/redacid/charts/ai-desktop-proxy`. It uses `GITHUB_TOKEN` with `packages: write`; on other pushes and
+pull requests it only lints the chart and builds the image. The first push creates both packages as private on
+GHCR: make them public once in the package settings. The chart is an OCI artifact rather than a chart repository on
+GitHub Pages because Pages already serves the documentation site, and OCI needs no index file or extra branch.
+The `version` in `Chart.yaml` is only a placeholder for local use; releases set it from the tag.
 
 Other tag formats still run checks but do not publish a release. Release packages are not code-signed.
 `npm run dist -- --rpm --x64 --publish never` can also build an rpm locally; Linux rpm tooling is required.

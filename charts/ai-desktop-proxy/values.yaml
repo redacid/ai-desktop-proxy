@@ -1,0 +1,110 @@
+# Values for the ai-desktop-proxy chart. See docs/kubernetes.md in the repository.
+
+image:
+  repository: ghcr.io/redacid/ai-desktop-proxy
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+# The web interface (the app's tabs: proxy, headroom, API, logins, settings).
+web:
+  port: 8080
+  auth:
+    # Sign-in with a password, checked by the app itself. Turn it off only when something in front of the
+    # interface signs users in AND nothing else in the cluster can reach the web Service.
+    enabled: true
+    # Use a Secret you manage; otherwise the chart creates one (random password, kept across upgrades).
+    existingSecret: ""
+    secretKey: password
+    # Password for the Secret the chart creates; empty generates a random one.
+    password: ""
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+  ingress:
+    enabled: false
+    className: ""
+    # Extra authentication in front of the app, e.g. oauth2-proxy with ingress-nginx:
+    #   nginx.ingress.kubernetes.io/auth-url: "https://oauth2.example.com/oauth2/auth"
+    #   nginx.ingress.kubernetes.io/auth-signin: "https://oauth2.example.com/oauth2/start?rd=$escaped_request_uri"
+    # The interface streams updates (server-sent events); keep the read timeout long:
+    #   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    annotations: {}
+    hosts:
+      - host: proxy.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+    #  - secretName: proxy-example-com-tls
+    #    hosts: [proxy.example.com]
+
+# The local OpenAI-compatible API (bearer key from the web interface's API tab).
+api:
+  # The port the app listens on. Keep it equal to the API port on the API tab.
+  port: 8879
+  # Host names the API accepts besides the ingress hosts and this release's Service names (which are added
+  # automatically). Requests with any other Host header are refused, as on the desktop.
+  allowedHosts: []
+  # The address shown on the API tab; defaults to the first ingress host.
+  publicUrl: ""
+  service:
+    type: ClusterIP
+    port: 8879
+    annotations: {}
+  ingress:
+    enabled: false
+    className: ""
+    # Long answers and images need room, e.g. with ingress-nginx:
+    #   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    #   nginx.ingress.kubernetes.io/proxy-body-size: "32m"
+    annotations: {}
+    hosts:
+      - host: api.example.com
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+
+# One volume for everything the app keeps: settings and API key, the subscriptions' logins, mitmproxy's CA,
+# headroom and mitmproxy installed from the interface, and their data. It is mounted as the container's HOME.
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  size: 10Gi
+  annotations: {}
+
+extraEnv: []
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    # Each request runs a CLI process (up to four at once); headroom adds its own memory when it runs.
+    memory: 4Gi
+
+podAnnotations: {}
+podLabels: {}
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+nodeSelector: {}
+tolerations: []
+affinity: {}

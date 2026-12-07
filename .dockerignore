@@ -1,0 +1,8 @@
+*
+!package.json
+!package-lock.json
+!electron.vite.config.ts
+!tsconfig*.json
+!src/
+!resources/mitmproxy/
+src/**/*.test.ts

@@ -2,6 +2,10 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, type Api, type ApiState, type AppStatus, type CheckProgress, type ToolInfo, type AppUpdateState } from '@shared/ipc'
 
 const api: Api = {
+  platform: 'desktop',
+  // The desktop asks with native dialogs in the main process.
+  onConfirm: () => () => {},
+  answerConfirm: async () => {},
   getUpdate: () => ipcRenderer.invoke(IPC.getUpdate),
   updateAction: (action) => ipcRenderer.invoke(IPC.updateAction, action),
   updatePreferences: (prefs) => ipcRenderer.invoke(IPC.updatePreferences, prefs),
