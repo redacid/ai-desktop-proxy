@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.13 — 2026-12-07
+
+Changes since 0.2.12.
+
+- Run the app in containers and Kubernetes (#16) (a86df6c)
+
 ## 0.2.12 — 2026-12-03
 
 Changes since 0.2.11.
