@@ -265,16 +265,38 @@ export interface SubscriptionInfo {
   loggedIn: boolean | null
   account: string | null
   login: LoginFlow | null
-  /** Model ids the API accepts for it, e.g. "claude/sonnet". */
-  models: { id: string; name: string }[]
+  /** Model ids the API accepts for it, e.g. "claude/sonnet"; `efforts`: reasoning levels it takes, when the tool says. */
+  models: { id: string; name: string; efforts?: string[] }[]
   /** How to install the tool when it is missing (shown in the confirmation). */
   install: string | null
 }
+
+/** How the API runs a subscription's tool; '' (or false) leaves the tool's own default. */
+export interface ModelTuning {
+  /** Model for requests that name only the subscription ("claude"), without the "claude/" prefix. */
+  model: string
+  /** Reasoning level: Claude Code --effort, Codex model_reasoning_effort. */
+  effort: string
+  /** Codex only: how long answers are (model_verbosity). */
+  verbosity: string
+  /** Codex only: the Fast service tier (faster, uses more of the plan's limits). */
+  fast: boolean
+}
+
+/** Reasoning levels each tool takes; Codex models each take some of them (SubscriptionInfo.models[].efforts). */
+export const EFFORTS: Record<SubscriptionId, string[]> = {
+  claude: ['low', 'medium', 'high', 'xhigh', 'max'],
+  codex: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  gemini: []
+}
+export const VERBOSITY = ['low', 'medium', 'high']
+export const NO_TUNING: ModelTuning = { model: '', effort: '', verbosity: '', fast: false }
 
 export interface ApiSettings {
   enabled: boolean
   port: number
   sources: Record<SubscriptionId, LoginSource>
+  tuning: Record<SubscriptionId, ModelTuning>
 }
 
 export interface ApiState extends ApiSettings {

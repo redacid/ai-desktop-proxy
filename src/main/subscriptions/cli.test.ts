@@ -91,6 +91,24 @@ describe('toolEnvironment', () => {
   })
 })
 
+describe('model settings', () => {
+  const tuning = { model: '', effort: 'high', verbosity: 'low', fast: true }
+  it('gives Claude Code its effort level', () => {
+    expect(command('claude', 'opus', '', 'x', null, null, [], tuning).args).toEqual(expect.arrayContaining(['--model=opus', '--effort=high']))
+  })
+  it('gives Codex reasoning effort, verbosity and the Fast tier as config', () => {
+    const { args } = command('codex', '', '', 'x', null, null, [], tuning)
+    for (const c of ['model_reasoning_effort="high"', 'model_verbosity="low"', 'service_tier="priority"']) expect(args[args.indexOf(c) - 1]).toBe('-c')
+    expect(args.at(-1)).toBe('-')
+  })
+  it('passes nothing for tool defaults or values a tool does not take', () => {
+    expect(command('claude', '', '', 'x', null, null, [], { ...tuning, effort: 'ultra' }).args.join(' ')).not.toContain('--effort')
+    expect(command('codex', '', '', 'x', null, null, [], { model: '', effort: '', verbosity: '', fast: false }).args.join(' '))
+      .not.toMatch(/reasoning|verbosity|service_tier/)
+    expect(command('gemini', '', '', 'x', null, null, [], tuning).args.join(' ')).not.toMatch(/effort|service_tier/)
+  })
+})
+
 describe('images', () => {
   const image = { mediaType: 'image/png', data: 'iVBORw0KGgo=', file: '/tmp/x/image-1.png' }
   it('sends Claude Code the images as content blocks of a stream-json message', () => {

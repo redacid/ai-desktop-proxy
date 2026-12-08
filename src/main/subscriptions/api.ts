@@ -1,8 +1,8 @@
 import { EventEmitter } from 'node:events'
-import type { ApiSettings, ApiState, LoginSource, SubscriptionId, SubscriptionInfo } from '@shared/ipc'
+import { EFFORTS, VERBOSITY, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionId, type SubscriptionInfo } from '@shared/ipc'
 import type { ProxyEnv } from '../proxy-env'
 import type { ApiPrefs } from '../store'
-import { ask, SUBSCRIPTION_IDS } from './cli'
+import { ask, MODEL_NAME, SUBSCRIPTION_IDS } from './cli'
 import type { Subscriptions } from './logins'
 import { ApiServer, newKey } from './server'
 
@@ -18,6 +18,13 @@ export function validateApiSettings(s: ApiSettings, taken: { port: number; what:
   if (clash) return `the API port is already used by ${clash.what}`
   for (const id of SUBSCRIPTION_IDS) {
     if (!['existing', 'app'].includes(s.sources?.[id])) return `unknown login choice for ${id}`
+    const t = s.tuning?.[id]
+    if (!t) return `missing model settings for ${id}`
+    // These go on the tool's command line: only known values, and model names that cannot be read as options.
+    if (typeof t.model !== 'string' || (t.model && !MODEL_NAME.test(t.model))) return `invalid default model for ${id}`
+    if (t.effort !== '' && !EFFORTS[id].includes(t.effort)) return `invalid reasoning level for ${id}`
+    if (t.verbosity !== '' && (id !== 'codex' || !VERBOSITY.includes(t.verbosity))) return `invalid verbosity for ${id}`
+    if (typeof t.fast !== 'boolean' || (t.fast && id !== 'codex')) return `invalid Fast setting for ${id}`
   }
   return null
 }
@@ -61,9 +68,11 @@ export class SubscriptionApi extends EventEmitter {
       answer: async (id, model, messages, onDelta, signal, mcpUrl) => {
         const program = await this.deps.subscriptions.program(id)
         if (!program) throw new Error(`${id} is not installed`)
-        const source = this.deps.prefs().sources[id]
+        const { sources, tuning } = this.deps.prefs()
+        const source = sources[id]
         return ask(id, {
-          program, model: model || (await this.defaultModel(id)), messages, onDelta, signal,
+          // Settings from the API tab, not from the request: the request picks only the model.
+          program, model: model || tuning[id].model || (await this.defaultModel(id)), messages, onDelta, signal, tuning: tuning[id],
           env: await this.deps.subscriptions.environment(id, source),
           proxy: (await this.deps.route?.(id)) ?? null,
           // With the caller's functions the process lives for the whole agent loop; the bridge stops it when idle.
@@ -137,7 +146,11 @@ export class SubscriptionApi extends EventEmitter {
   async save(settings: ApiSettings): Promise<void> {
     const prefs = this.deps.prefs()
     const sources = Object.fromEntries(SUBSCRIPTION_IDS.map((id) => [id, settings.sources[id]])) as Record<SubscriptionId, LoginSource>
-    await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources })
+    const tuning = Object.fromEntries(SUBSCRIPTION_IDS.map((id) => {
+      const { model, effort, verbosity, fast } = settings.tuning[id]
+      return [id, { model, effort, verbosity, fast }]
+    })) as Record<SubscriptionId, ModelTuning>
+    await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning })
     this.infos = null
     if (prefs.enabled !== settings.enabled || prefs.port !== settings.port || (settings.enabled && !this.server.listening)) await this.apply()
     else this.emit('change')

@@ -103,7 +103,23 @@ integrity-checked), so it needs internet access; `openapi.json` does not.
 
 **Models.** `claude/sonnet`, `claude/opus`, `claude/haiku`; `codex/<model>` for each model Codex lists for your
 account; `gemini/auto`, `gemini/pro`, `gemini/flash`, `gemini/flash-lite`. Just `claude`, `codex` or `gemini` uses
-the tool's default (for Codex, the first model it lists).
+the default model set on the API tab, or else the tool's own default (for Codex, the first model it lists).
+
+### Model settings
+
+Each subscription card on the **API** tab has **Model settings**, used for every API request to that subscription:
+
+| Setting | Tools | What it does |
+|---|---|---|
+| Default model | all | The model for requests that name only `claude`, `codex` or `gemini` |
+| Reasoning | Claude Code, Codex | How much the model thinks before answering: Claude Code `low` to `max`; Codex `low` to `max` or `ultra`, as each model allows (the list follows the chosen default model) |
+| Verbosity | Codex | How long answers are: `low`, `medium`, `high` |
+| Fast | Codex | Codex's Fast mode: quicker answers that use more of your plan's limits |
+
+**Tool default** leaves the tool's own choice. These are app settings: options a request sends (`reasoning_effort`,
+`temperature`…) are ignored, so a program cannot change how much of your plan a request uses. A request that names a
+model (`codex/gpt-…`) still gets the reasoning level, verbosity and Fast set here; when that model does not take the
+reasoning level, Codex answers with an error, which the API returns.
 
 ### Function calling
 
@@ -134,8 +150,9 @@ The app does not download images from web addresses (`https://…`); send the im
 Claude Code gets the images inside its prompt; Codex gets them as files attached to the prompt, written into the
 request's own temporary folder and deleted with it. Gemini models answer images with an error for now.
 
-**Limits.** Audio and file parts are refused with an error. `temperature`,
-`max_tokens` and similar options are accepted but ignored, because the tools do not take them. Claude Code streams
+**Limits.** Audio and file parts are refused with an error. `temperature`, `max_tokens`, `reasoning_effort` and
+similar options are accepted but ignored: the tools do not take them, or they are set on the API tab (see
+[Model settings](#model-settings)). Claude Code streams
 its answer as it writes; Codex and Gemini CLI send it in one piece at the end. Token counts come from the tools
 (Gemini CLI reports none).
 

@@ -97,7 +97,7 @@ Developer documentation (`docs-dev/`, not published):
 
 ## Status
 
-Done: Claude Code and Codex clients, a local OpenAI-compatible API that answers with Claude, ChatGPT and Gemini subscriptions through their CLIs (with function calling and images for Claude and Codex), Overview drawn as the live request path with its fallbacks, step-by-step "Check now", mitmproxy service with headroom fallback, headroom service with its options in Settings,
+Done: Claude Code and Codex clients, a local OpenAI-compatible API that answers with Claude, ChatGPT and Gemini subscriptions through their CLIs (with function calling and images for Claude and Codex, and per-subscription model settings: default model, reasoning level, Codex verbosity and Fast), Overview drawn as the live request path with its fallbacks, step-by-step "Check now", mitmproxy service with headroom fallback, headroom service with its options in Settings,
 statistics with expandable recent requests, approved tool installation/update checks and RTK client connections, settings,
 start at login, a server build for containers (web interface with sign-in, image on GHCR, Helm chart as an OCI artifact).
 Illustrated documentation builds into GitHub Pages on release. GitHub CI validates every push; version tags publish deb/rpm releases. Not yet: package installation smoke tests, Cursor client, macOS.

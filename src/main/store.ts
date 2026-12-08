@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs'
-import type { HeadroomOptions, LoginSource, SubscriptionId } from '@shared/ipc'
+import { NO_TUNING, type HeadroomOptions, type LoginSource, type ModelTuning, type SubscriptionId } from '@shared/ipc'
 import type { AppliedRecord } from './clients/types'
 import { DEFAULT_HEADROOM_OPTIONS, normalizeHeadroomOptions } from './compressors/headroom-options'
 import { writeJsonAtomic } from './fsutil'
@@ -17,6 +17,8 @@ export interface ApiPrefs {
   /** Bearer key callers must send; generated on first start. */
   key: string
   sources: Record<SubscriptionId, LoginSource>
+  /** Per subscription: default model, reasoning level and other tool options, set on the API tab. */
+  tuning: Record<SubscriptionId, ModelTuning>
 }
 
 export const DEFAULT_API_PORT = 8879
@@ -45,7 +47,10 @@ export const DEFAULT_SETTINGS: Settings = {
   autoRepair: true,
   checkIntervalSec: 60,
   clients: {},
-  api: { enabled: false, port: DEFAULT_API_PORT, key: '', sources: { claude: 'existing', codex: 'existing', gemini: 'existing' } }
+  api: {
+    enabled: false, port: DEFAULT_API_PORT, key: '', sources: { claude: 'existing', codex: 'existing', gemini: 'existing' },
+    tuning: { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } }
+  }
 }
 
 /** App settings and per-client state in one JSON file under the app's userData dir. */
@@ -62,7 +67,9 @@ export class AppStore {
       // 0.1 kept only this one flag at the top level
       if (raw.headroom === undefined && typeof headroomLogMessages === 'boolean') headroom.logMessages = headroomLogMessages
       const defaults = structuredClone(DEFAULT_SETTINGS)
-      const api = { ...defaults.api, ...(raw.api ?? {}), sources: { ...defaults.api.sources, ...(raw.api?.sources ?? {}) } }
+      const tuning = Object.fromEntries(Object.entries(defaults.api.tuning).map(([id, t]) =>
+        [id, { ...t, ...(raw.api?.tuning?.[id as SubscriptionId] ?? {}) }])) as ApiPrefs['tuning']
+      const api = { ...defaults.api, ...(raw.api ?? {}), sources: { ...defaults.api.sources, ...(raw.api?.sources ?? {}) }, tuning }
       this.data = { ...defaults, ...rest, headroom, clients: { ...(raw.clients ?? {}) }, api }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {

@@ -81,6 +81,7 @@ See [Tools](tools.md) for what each tool does and what its buttons change.
 | Login | **Your own login** (what the tool uses for you) or **The app's login** (a separate account) |
 | Log in / Log out | For the app's login: a link to open and, for Claude and Gemini, a code to paste back |
 | Install | Installs a missing tool with npm into `~/.local` after a confirmation |
+| Model settings | Default model and reasoning level for each subscription; for Codex also verbosity and Fast. Used for every API request; see [Model settings](api.md#model-settings) |
 
 See [Local API](api.md) for the models, the limits and examples.
 

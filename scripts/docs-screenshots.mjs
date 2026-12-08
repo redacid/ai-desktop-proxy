@@ -32,6 +32,7 @@ try {
     const off = () => () => {}
     const readOnly = () => { throw new Error('Screenshots must not run a mutating action') }
     window.api = {
+      platform: 'desktop', onConfirm: off, answerConfirm: readOnly,
       getStatus: async () => data.status, refreshStatus: async () => data.status,
       getTools: async () => data.tools, checkTools: async () => data.tools, getSettings: async () => data.settings,
       getUpdate: async () => data.update, onUpdate: off, onStatus: off, onCheckProgress: off, onTools: off, onInstallLog: off, onApi: off,

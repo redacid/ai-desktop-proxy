@@ -196,6 +196,14 @@ the written-out conversation. A session idle for 10 minutes, a cancelled request
 at most 8 sessions wait at once (the oldest idle one goes). The process may run for up to 2 hours. Gemini CLI is not
 wired up yet: requests with `tools` for it get 400.
 
+Model settings (`api.tuning` in `state.json`, set on the API tab) apply to every request; request options such as
+`reasoning_effort` are ignored, so a caller cannot raise how much of the plan a request uses. `validateApiSettings`
+accepts only known values (`EFFORTS`, `VERBOSITY` in `ipc.ts`, `MODEL_NAME` for the default model) and `command()`
+checks the level again, since they go on the command line: Claude Code `--effort=<level>`; Codex
+`-c model_reasoning_effort=…`, `-c model_verbosity=…` and `-c service_tier="priority"` (its Fast mode). The Codex
+levels each model takes come from `supported_reasoning_levels` in `codex debug models`. Gemini CLI takes only the
+default model.
+
 Images (`image_url` parts) are accepted only as base64 `data:` URLs of PNG, JPEG, GIF or WebP: the API never fetches a
 URL, so a request cannot make it reach other hosts. `readMessages` replaces each with `[image N]` in the text and keeps
 the data on the turn. Claude Code then gets `--input-format stream-json` and one user message whose content blocks are
@@ -297,7 +305,8 @@ only read, in `rename.ts`, to carry an installation over:
   "headroom": { "mode": "cache", "rpm": null, "logMessages": false, "extraArgs": "", "…": "see HeadroomOptions" },
   "autoRepair": true,
   "checkIntervalSec": 60,
-  "api": { "enabled": true, "port": 8879, "key": "adp-…", "sources": { "claude": "existing", "codex": "app", "gemini": "existing" } },
+  "api": { "enabled": true, "port": 8879, "key": "adp-…", "sources": { "claude": "existing", "codex": "app", "gemini": "existing" },
+    "tuning": { "claude": { "model": "sonnet", "effort": "high", "verbosity": "", "fast": false }, "codex": { "model": "", "effort": "medium", "verbosity": "low", "fast": true }, "gemini": { … } } },
   "clients": {
     "claude-code": {
       "enabled": true,

@@ -302,6 +302,10 @@ button.danger { color: var(--down); border-color: color-mix(in srgb, var(--down)
 .user-code { font: 600 20px/1.2 ui-monospace, monospace; letter-spacing: 2px; }
 .tool-chips li.model { background: color-mix(in srgb, var(--accent) 14%, var(--card)); border-color: color-mix(in srgb, var(--accent) 30%, transparent); font-family: ui-monospace, monospace; }
 .card.api, .card.subscription { margin-bottom: 12px; }
+.tuning { border: 1px solid var(--border); border-radius: 6px; margin: 12px 0 0; padding: 8px 12px 4px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 13px; }
+.tuning legend { padding: 0 4px; font-weight: 600; }
+.tuning label { display: flex; gap: 6px; align-items: center; }
+.tuning .detail { flex-basis: 100%; margin: 4px 0; }
 .card.api .health { text-transform: none; }
 
 /* Server build: confirmations in the browser instead of native dialogs. */
