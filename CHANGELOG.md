@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.14 — 2026-12-08
+
+Changes since 0.2.13.
+
+- Add per-subscription model settings to the API tab (#17) (916e9a7)
+
 ## 0.2.13 — 2026-12-07
 
 Changes since 0.2.12.
