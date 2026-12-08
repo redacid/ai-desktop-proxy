@@ -31,9 +31,10 @@ describe('helpers', () => {
   })
   it('keeps only listed Codex models, in priority order', () => {
     const out = JSON.stringify({ models: [
-      { slug: 'b', visibility: 'list', priority: 2 }, { slug: 'hidden', visibility: 'hide' }, { slug: 'a', display_name: 'A', visibility: 'list', priority: 1 }
+      { slug: 'b', visibility: 'list', priority: 2 }, { slug: 'hidden', visibility: 'hide' }, { slug: 'a', display_name: 'A', visibility: 'list', priority: 1,
+        supported_reasoning_levels: [{ effort: 'low' }, { effort: 'max' }] }
     ] })
-    expect(parseCodexModels(out)).toEqual([{ id: 'a', name: 'A' }, { id: 'b', name: 'b' }])
+    expect(parseCodexModels(out)).toEqual([{ id: 'a', name: 'A', efforts: ['low', 'max'] }, { id: 'b', name: 'b' }])
     expect(parseCodexModels('not json')).toEqual([])
   })
 })

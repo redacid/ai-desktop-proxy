@@ -1,9 +1,63 @@
 import { useEffect, useState } from 'react'
-import type { ApiAction, ApiSettings, ApiState, LoginSource, SubscriptionInfo } from '@shared/ipc'
+import { EFFORTS, VERBOSITY, type ApiAction, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionInfo } from '@shared/ipc'
 
 const SOURCE_LABEL: Record<LoginSource, string> = {
   existing: 'Your own login',
   app: "The app's login"
+}
+
+/** Default model, reasoning level and (Codex) verbosity and Fast for requests to one subscription. */
+function Tuning({ sub, tuning, locked, onChange }: {
+  sub: SubscriptionInfo
+  tuning: ModelTuning
+  locked: boolean
+  onChange: (t: ModelTuning) => void
+}): React.JSX.Element {
+  const name = (id: string): string => id.split('/').slice(1).join('/')
+  // Codex models take different levels: offer those of the chosen default model, or all of them.
+  const chosen = sub.models.find((m) => name(m.id) === tuning.model)
+  const efforts = chosen?.efforts ?? EFFORTS[sub.id]
+  const set = (patch: Partial<ModelTuning>): void => onChange({ ...tuning, ...patch })
+  return (
+    <fieldset className="tuning" disabled={locked}>
+      <legend>Model settings</legend>
+      <label>
+        Default model
+        <select value={tuning.model} onChange={(e) => set({ model: e.target.value })}>
+          <option value="">Tool default</option>
+          {tuning.model && !chosen && <option value={tuning.model}>{tuning.model}</option>}
+          {sub.models.map((m) => <option key={m.id} value={name(m.id)}>{name(m.id)}</option>)}
+        </select>
+      </label>
+      {efforts.length > 0 && (
+        <label>
+          Reasoning
+          <select value={tuning.effort} onChange={(e) => set({ effort: e.target.value })}>
+            <option value="">Tool default</option>
+            {tuning.effort && !efforts.includes(tuning.effort) && <option value={tuning.effort}>{tuning.effort} (not for this model)</option>}
+            {efforts.map((e) => <option key={e} value={e}>{e}</option>)}
+          </select>
+        </label>
+      )}
+      {sub.id === 'codex' && <>
+        <label>
+          Verbosity
+          <select value={tuning.verbosity} onChange={(e) => set({ verbosity: e.target.value })}>
+            <option value="">Tool default</option>
+            {VERBOSITY.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={tuning.fast} onChange={(e) => set({ fast: e.target.checked })} />
+          Fast (quicker answers, uses more of the plan's limits)
+        </label>
+      </>}
+      <p className="detail small">
+        Applies to every API request to {sub.name}; options in a request (reasoning_effort, temperature…) are ignored.
+        {' '}The default model is used for requests that name only <code>{sub.id}</code>.
+      </p>
+    </fieldset>
+  )
 }
 
 function copy(text: string): void {
@@ -12,10 +66,12 @@ function copy(text: string): void {
 }
 
 /** One subscription: installed or not, which login it uses, logging in and out, its models. */
-function Subscription({ sub, locked, onSource, act }: {
+function Subscription({ sub, tuning, locked, onSource, onTuning, act }: {
   sub: SubscriptionInfo
+  tuning: ModelTuning
   locked: boolean
   onSource: (source: LoginSource) => void
+  onTuning: (tuning: ModelTuning) => void
   act: (action: ApiAction) => Promise<void>
 }): React.JSX.Element {
   const [code, setCode] = useState('')
@@ -81,6 +137,7 @@ function Subscription({ sub, locked, onSource, act }: {
             {sub.models.map((m) => <li key={m.id} className="model" title={m.name}>{m.id}</li>)}
           </ul>
         )}
+        <Tuning sub={sub} tuning={tuning} locked={locked} onChange={onTuning} />
       </>}
     </section>
   )
@@ -106,8 +163,8 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
     setBusy(true)
     setError(null)
     try {
-      const { enabled, sources } = state
-      const result = await window.api.saveApi({ enabled, port: Number(port), sources, ...patch })
+      const { enabled, sources, tuning } = state
+      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, ...patch })
       setState(result.state)
       setPort(String(result.state.port))
       if (result.error) setError(result.error)
@@ -179,13 +236,15 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
       <pre className="example">{example}</pre>
       <p className="detail small">
         Models are <code>claude/…</code>, <code>codex/…</code> and <code>gemini/…</code> (see <code>GET /v1/models</code>),
-        or just <code>claude</code>, <code>codex</code>, <code>gemini</code> for the tool's default. Text only: no tool calls or images.
+        or just <code>claude</code>, <code>codex</code>, <code>gemini</code> for the default model set below. Claude and Codex also take
+        function calling and images.
       </p>
     </section>
     {error && <p className="error">{error}</p>}
     {state.subscriptions.map((sub) => (
-      <Subscription key={sub.id} sub={sub} locked={locked}
+      <Subscription key={sub.id} sub={sub} locked={locked} tuning={state.tuning[sub.id]}
         onSource={(source) => void save({ sources: { ...state.sources, [sub.id]: source } })}
+        onTuning={(t) => void save({ tuning: { ...state.tuning, [sub.id]: t } })}
         act={act} />
     ))}
   </>

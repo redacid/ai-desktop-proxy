@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { SubscriptionId } from '@shared/ipc'
+import { EFFORTS, NO_TUNING, VERBOSITY, type ModelTuning, type SubscriptionId } from '@shared/ipc'
 import type { ProxyEnv } from '../proxy-env'
 import type { ToolCall } from './bridge'
 
@@ -126,9 +126,11 @@ function codexMcp(url: string | null): string {
 
 /** The tool's arguments (without the program) and what it reads from stdin. */
 export function command(id: SubscriptionId, model: string, system: string, prompt: string, proxy: ProxyEnv | null = null,
-  mcpUrl: string | null = null, images: (ChatImage & { file: string })[] = []): { args: string[]; stdin: string } {
+  mcpUrl: string | null = null, images: (ChatImage & { file: string })[] = [], tuning: ModelTuning = NO_TUNING): { args: string[]; stdin: string } {
   if (model && !MODEL_NAME.test(model)) throw new CliError(`${SUBSCRIPTIONS[id].name}: invalid model name ${JSON.stringify(model)}`)
-  const pick = model ? [`--model=${model}`] : []
+  // Validated when saved (validateApiSettings); checked again because they go on the command line.
+  const effort = EFFORTS[id].includes(tuning.effort) ? tuning.effort : ''
+  const pick = [...(model ? [`--model=${model}`] : []), ...(id === 'claude' && effort ? [`--effort=${effort}`] : [])]
   if (id === 'claude') {
     // --setting-sources project in an empty folder: none of the user's hooks, plugins or API key helper,
     // so the answer comes from the subscription alone and carries no instructions of theirs.
@@ -153,6 +155,10 @@ export function command(id: SubscriptionId, model: string, system: string, promp
         ...CODEX_DISABLED.flatMap((f) => ['--disable', f]), '-c', `mcp_servers=${codexMcp(mcpUrl)}`, '-c', 'web_search="disabled"',
         // Through our proxy's Codex listener, as the app's Codex setting does for the user's own runs.
         ...(proxy ? ['-c', `openai_base_url=${JSON.stringify(proxy.openaiBaseUrl)}`] : []), ...pick,
+        ...(effort ? ['-c', `model_reasoning_effort="${effort}"`] : []),
+        ...(VERBOSITY.includes(tuning.verbosity) ? ['-c', `model_verbosity="${tuning.verbosity}"`] : []),
+        // "Fast" in Codex is the priority service tier.
+        ...(tuning.fast ? ['-c', 'service_tier="priority"'] : []),
         // Attached to the prompt by Codex itself; its view_image tool (reading any file) stays off.
         ...images.flatMap((i) => ['--image', i.file]), '-'],
       stdin
@@ -283,6 +289,8 @@ export interface AskOptions {
   proxy?: ProxyEnv | null
   /** The bridge's MCP server with the caller's functions (bridge.ts); Claude Code and Codex only. */
   mcpUrl?: string | null
+  /** Reasoning level and other options from the API tab. */
+  tuning?: ModelTuning
   model: string
   messages: ChatTurn[]
   /** Called with each piece of text as it is written (Claude Code), or once with the whole answer. */
@@ -300,7 +308,7 @@ export async function ask(id: SubscriptionId, o: AskOptions): Promise<Answer> {
   try {
     const files = images.map((image, i) => ({ ...image, file: join(cwd, `image-${i + 1}.${image.mediaType.split('/')[1]}`) }))
     if (id === 'codex') await Promise.all(files.map((f) => fs.writeFile(f.file, Buffer.from(f.data, 'base64'))))
-    const { args, stdin } = command(id, o.model, system, prompt, o.proxy ?? null, o.mcpUrl ?? null, files)
+    const { args, stdin } = command(id, o.model, system, prompt, o.proxy ?? null, o.mcpUrl ?? null, files, o.tuning)
     let env = proxyEnvironment(o.env, id, o.proxy ?? null)
     if (o.mcpUrl && id === 'claude') env = { ...env, MCP_TOOL_TIMEOUT: String(MCP_CALL_TIMEOUT_S * 1000) }
     if (id === 'gemini') {

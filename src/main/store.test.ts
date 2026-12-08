@@ -18,10 +18,14 @@ describe('AppStore', () => {
     expect(JSON.parse(await readFile(path, 'utf8')).headroomLogMessages).toBeUndefined()
   })
 
-  it('fills API settings from defaults and keeps saved login choices', async () => {
+  it('fills API settings from defaults and keeps saved login choices and model settings', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'cdp-store-')), 'state.json')
-    await writeFile(path, JSON.stringify({ api: { enabled: true, sources: { codex: 'app' } } }))
+    await writeFile(path, JSON.stringify({ api: { enabled: true, sources: { codex: 'app' }, tuning: { codex: { effort: 'high', fast: true } } } }))
     const s = await new AppStore(path).load()
-    expect(s.api).toEqual({ enabled: true, port: 8879, key: '', sources: { claude: 'existing', codex: 'app', gemini: 'existing' } })
+    const none = { model: '', effort: '', verbosity: '', fast: false }
+    expect(s.api).toEqual({
+      enabled: true, port: 8879, key: '', sources: { claude: 'existing', codex: 'app', gemini: 'existing' },
+      tuning: { claude: none, codex: { ...none, effort: 'high', fast: true }, gemini: none }
+    })
   })
 })

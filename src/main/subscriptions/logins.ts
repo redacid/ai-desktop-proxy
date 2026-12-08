@@ -109,7 +109,7 @@ export interface LoginDeps {
 export class Subscriptions {
   private readonly logins = new Map<SubscriptionId, Login>()
   private readonly versions = new Map<string, string | null>()
-  private readonly codexModels = new Map<string, { id: string; name: string }[]>()
+  private readonly codexModels = new Map<string, { id: string; name: string; efforts?: string[] }[]>()
   private readonly env: NodeJS.ProcessEnv
   private readonly find: (program: string) => Promise<string | null>
   private readonly run: EnvRunner
@@ -161,7 +161,7 @@ export class Subscriptions {
     info.loggedIn = loggedIn
     info.account = account
     info.models = (id === 'codex' ? await this.listCodexModels(program, env) : SUBSCRIPTIONS[id].models)
-      .map((m) => ({ id: `${id}/${m.id}`, name: m.name }))
+      .map((m: { id: string; name: string; efforts?: string[] }) => ({ id: `${id}/${m.id}`, name: m.name, ...(m.efforts ? { efforts: m.efforts } : {}) }))
     return info
   }
 
@@ -203,7 +203,7 @@ export class Subscriptions {
   }
 
   /** Codex CLI's model catalog (codex debug models): the account's when it is logged in, else the one it ships with. */
-  private async listCodexModels(program: string, env: NodeJS.ProcessEnv): Promise<{ id: string; name: string }[]> {
+  private async listCodexModels(program: string, env: NodeJS.ProcessEnv): Promise<{ id: string; name: string; efforts?: string[] }[]> {
     const key = `${program}|${env.CODEX_HOME ?? ''}`
     const cached = this.codexModels.get(key)
     if (cached?.length) return cached
@@ -351,13 +351,17 @@ function stop(child: ChildProcess): void {
 }
 
 /** Models from `codex debug models`, only the ones it lists itself, in its order. */
-export function parseCodexModels(stdout: string): { id: string; name: string }[] {
+export function parseCodexModels(stdout: string): { id: string; name: string; efforts?: string[] }[] {
   try {
-    const catalog = JSON.parse(stdout) as { models?: { slug?: string; display_name?: string; visibility?: string; priority?: number }[] }
+    const catalog = JSON.parse(stdout) as { models?: { slug?: string; display_name?: string; visibility?: string; priority?: number
+      supported_reasoning_levels?: { effort?: unknown }[] }[] }
     return (catalog.models ?? [])
       .filter((m) => m.visibility === 'list' && m.slug)
       .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
-      .map((m) => ({ id: m.slug!, name: m.display_name || m.slug! }))
+      .map((m) => {
+        const efforts = (m.supported_reasoning_levels ?? []).map((l) => l.effort).filter((e): e is string => typeof e === 'string')
+        return { id: m.slug!, name: m.display_name || m.slug!, ...(efforts.length ? { efforts } : {}) }
+      })
   } catch {
     return []
   }

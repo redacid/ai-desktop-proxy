@@ -62,6 +62,11 @@ fixture.api = {
   enabled: true, port: 8879, key: 'adp-demo-key-not-a-real-one', listening: true, error: null,
   baseUrl: 'http://127.0.0.1:8879/v1', docsUrl: 'http://127.0.0.1:8879/docs', active: 1, served: 42, lastError: null,
   sources: { claude: 'app', codex: 'existing', gemini: 'existing' },
+  tuning: {
+    claude: { model: 'sonnet', effort: 'high', verbosity: '', fast: false },
+    codex: { model: '', effort: 'medium', verbosity: 'low', fast: false },
+    gemini: { model: '', effort: '', verbosity: '', fast: false }
+  },
   subscriptions: [
     sub('claude', 'Claude Code', { version: '2.1.306 (Claude Code)', source: 'app', loggedIn: false,
       login: { state: 'running', url: 'https://claude.ai/oauth/authorize?code=true&client_id=demo', wantsCode: true, checkingCode: false,
