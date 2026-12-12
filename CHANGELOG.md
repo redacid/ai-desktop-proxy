@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.15 — 2026-12-12
+
+Changes since 0.2.14.
+
+- Show the API's tools as clients on the server Overview (#18) (1c947e2)
+
 ## 0.2.14 — 2026-12-08
 
 Changes since 0.2.13.
