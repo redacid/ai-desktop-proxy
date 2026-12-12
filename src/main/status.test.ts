@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CheckProgress, ClientInfo, CompressorStats, ProxyInfo } from '@shared/ipc'
-import { clientsStatus, overallHealth, proxyStatus, StatusMonitor } from './status'
+import type { SubscriptionInfo } from '@shared/ipc'
+import { apiClients, clientsStatus, overallHealth, proxyStatus, StatusMonitor } from './status'
 
 describe('overallHealth', () => {
   it('is down when any part is down', () => {
@@ -15,6 +16,25 @@ describe('overallHealth', () => {
   })
   it('is unknown before any check', () => {
     expect(overallHealth(['unknown', 'unknown'])).toBe('unknown')
+  })
+})
+
+describe('apiClients', () => {
+  const sub = (id: SubscriptionInfo['id'], name: string, program: string | null, loggedIn: boolean | null, account: string | null = null): SubscriptionInfo =>
+    ({ id, name, program, version: null, source: 'app', loggedIn, account, login: null, models: [], install: null })
+  const subs = [sub('claude', 'Claude Code', '/bin/claude', true, 'me@x'), sub('codex', 'Codex', '/bin/codex', false), sub('gemini', 'Gemini CLI', '/bin/gemini', true)]
+
+  it('lists Claude Code and Codex as routed while the API sends them through the proxy', () => {
+    const list = apiClients(subs, { claude: true, codex: true, gemini: true }, 't')
+    expect(list.map((c) => [c.id, c.enabled, c.state])).toEqual([['claude-code', true, 'applied'], ['codex', true, 'applied']])
+    expect(list[0].detail).toContain('logged in as me@x')
+    expect(list[1].detail).toContain('not logged in')
+    expect(clientsStatus(list)).toEqual({ health: 'ok', detail: 'routed: Claude Code, Codex' })
+  })
+
+  it('shows a tool as direct when the proxy does not carry it, and a missing one as not installed', () => {
+    const list = apiClients([subs[0], sub('codex', 'Codex', null, false)], { claude: false }, 't')
+    expect(list.map((c) => [c.enabled, c.state])).toEqual([[false, 'absent'], [false, 'missing']])
   })
 })
 

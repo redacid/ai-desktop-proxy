@@ -99,7 +99,7 @@ port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is invo
 |---|---|
 | `core.ts` | `Core`: everything but the window, shared by both builds. Wiring of the managers below, user actions (`runProxyAction`, `runCompressorAction`, `saveSettings`, API actions), one service action at a time (`exclusive`), and `handlers()`: the request channels of `ipc.ts`. Asks through `CoreUi.confirm` |
 | `index.ts` | Desktop build: Electron, native dialogs, tray, window, app updates; registers `Core.handlers()` with `ipcMain` |
-| `headless.ts` | Server build (plain Node, `out/main/headless.js`): `Core` with no client adapters and no tool integrations, `Supervisor` instead of systemd, `WebServer` instead of the window; configured from `ADP_*` variables |
+| `headless.ts` | Server build (plain Node, `out/main/headless.js`): `Core` with no client adapters and no tool integrations (`apiClients`: the Overview's clients are the API's Claude Code and Codex, from `status.ts` `apiClients`, routed while `Core.routed` says the API uses our proxy), `Supervisor` instead of systemd, `WebServer` instead of the window; configured from `ADP_*` variables |
 | `web.ts` | `WebServer`: the built renderer over HTTP, `POST /rpc/<channel>`, one server-sent event stream for push channels and confirmations, password sign-in |
 | `proxy/supervisor.ts` | `Supervisor`: a `Runner` that answers `systemctl --user`/`journalctl --user` by running the unit files' `ExecStart` as children (`Restart=always`, logs kept in memory and printed) |
 | `clients/types.ts` | `ClientAdapter` interface, `AppliedRecord` (what we wrote into a config) |
