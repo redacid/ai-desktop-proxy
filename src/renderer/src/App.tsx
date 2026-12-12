@@ -63,14 +63,15 @@ function Client({ client, tools, busy, onToggle }: {
   const health = client.state === 'missing' ? 'unknown' : !client.enabled ? 'unknown'
     : client.state === 'applied' ? 'ok' : client.state === 'error' || client.state === 'conflict' ? 'down' : 'degraded'
   const key = clientKey(client.id)
-  const chips = key ? clientTools(tools, key) : []
+  const chips = key && window.api.platform === 'desktop' ? clientTools(tools, key) : []
   return (
     <section className="card client-card">
       <header>
         <span className={`dot ${health}`} />
         <h2>{client.name}</h2>
         <span className={`badge ${ok ? '' : 'warn'}`}>{stateLabel[client.state]}</span>
-        <label className="switch" title={client.enabled ? 'Stop routing' : 'Route through the proxy'}>
+        {/* In the server build the API decides: its tools go through the proxy whenever it runs. */}
+        {window.api.platform === 'desktop' && <label className="switch" title={client.enabled ? 'Stop routing' : 'Route through the proxy'}>
           <input
             type="checkbox"
             checked={client.enabled}
@@ -78,7 +79,7 @@ function Client({ client, tools, busy, onToggle }: {
             onChange={(e) => onToggle(e.target.checked)}
           />
           <span />
-        </label>
+        </label>}
       </header>
       <p className="detail">{client.detail}</p>
       <p className="path">{client.configPath}</p>

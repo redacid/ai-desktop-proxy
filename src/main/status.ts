@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import type { AppStatus, CheckProgress, ClientInfo, ComponentStatus, CompressorInfo, CompressorStats, Health, ProxyInfo } from '@shared/ipc'
+import type { AppStatus, CheckProgress, ClientInfo, ComponentStatus, CompressorInfo, CompressorStats, Health, ProxyInfo, SubscriptionInfo } from '@shared/ipc'
 
 /** Combines component health: any down -> down, all ok -> ok, all unknown -> unknown, else degraded. */
 export function overallHealth(parts: Health[]): Health {
@@ -18,6 +18,26 @@ export function clientsStatus(list: ClientInfo[]): ComponentStatus {
     return { health: 'degraded', detail: broken.map((c) => `${c.name}: ${c.state}`).join(', ') }
   }
   return { health: 'ok', detail: `routed: ${enabled.map((c) => c.name).join(', ')}` }
+}
+
+/** Client ids of the Overview for the subscription tools the API runs; Gemini is left out (headroom compresses only these). */
+const API_CLIENTS: Partial<Record<SubscriptionInfo['id'], string>> = { claude: 'claude-code', codex: 'codex' }
+
+/**
+ * The server build has no client configs to route: the clients there are the tools the local API runs for each
+ * request. Each is "routed" while the API sends it through our proxy (`routed[id]`), else it goes direct.
+ */
+export function apiClients(subs: SubscriptionInfo[], routed: Partial<Record<SubscriptionInfo['id'], boolean>>, checkedAt: string): ClientInfo[] {
+  return subs.flatMap((s): ClientInfo[] => {
+    const id = API_CLIENTS[s.id]
+    if (!id) return []
+    const base = { id, name: s.name, configPath: s.program ?? '', checkedAt }
+    if (!s.program) return [{ ...base, enabled: false, state: 'missing', detail: 'not installed' }]
+    const login = s.loggedIn ? `logged in${s.account ? ` as ${s.account}` : ''}` : s.loggedIn === false ? 'not logged in (API tab)' : 'login unknown'
+    return [routed[s.id]
+      ? { ...base, enabled: true, state: 'applied', detail: `API requests go through the proxy; ${login}` }
+      : { ...base, enabled: false, state: 'absent', detail: `API requests go direct, not through this app's proxy; ${login}` }]
+  })
 }
 
 /** One line for the Proxy card from what ProxyManager found. */

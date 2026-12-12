@@ -115,7 +115,9 @@ the PersistentVolumeClaim yourself when you no longer need them.
    the tab (Codex shows a code to enter on its page instead).
 3. Copy the **Base URL** and **API key** into your tool.
 4. Optional: on **Overview**, install mitmproxy and headroom to compress the API's requests, as on the desktop.
-   The app asks for confirmation in the browser before installing anything.
+   The app asks for confirmation in the browser before installing anything. Overview then shows Claude Code and
+   Codex as the clients: the tools the API runs, marked **routed** while the proxy carries their requests and
+   **direct** while it is down. There is no switch: the API always uses the proxy when it runs.
 
 Confirmations that the desktop shows as dialogs appear in the browser tab. When no tab is open, anything that needs
 a confirmation is cancelled rather than run.
@@ -167,7 +169,7 @@ docker run -d --name ai-desktop-proxy -p 127.0.0.1:8080:8080 -p 127.0.0.1:8879:8
 ## Limits
 
 - One pod only: the volume is written by one app at a time.
-- The Tools tab, client routing (Claude Code, Codex), start at login and app updates are desktop features and are
+- The Tools tab, routing the client configs of Claude Code and Codex, start at login and app updates are desktop features and are
   not in the container.
 - Gemini CLI's login is interactive and may change with new Gemini CLI versions; Claude Code and Codex logins work
   the same as on the desktop.

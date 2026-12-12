@@ -9,8 +9,10 @@ import {
   type ApiState,
   type AppStatus,
   type CheckProgress,
+  type ClientInfo,
   type CompressorAction,
   type ProxyAction,
+  type SubscriptionId,
   type ToolAction,
   type ToolActionResult,
   type ToolId,
@@ -29,7 +31,7 @@ import { findUv, portOwner, PortTakenError, userUnitFile, which } from './proxy/
 import { buildProxyEnv, isPortListening } from './proxy-env'
 import { LEGACY_HEADROOM_UNIT, LEGACY_PROXY_UNIT } from './rename'
 import { normalizeUrl, validateSettings } from './settings'
-import { clientsStatus, compressorStatus, proxyStatus, StatusMonitor } from './status'
+import { apiClients, clientsStatus, compressorStatus, proxyStatus, StatusMonitor } from './status'
 import { AppStore, type Settings } from './store'
 import { SubscriptionApi, validateApiSettings, type ApiExposure } from './subscriptions/api'
 import { SUBSCRIPTIONS } from './subscriptions/cli'
@@ -61,6 +63,8 @@ export interface CoreOptions {
   runner?: Runner
   autostart?: { isEnabled(): Promise<boolean>; set(on: boolean): Promise<void> }
   exposure?: ApiExposure
+  /** Show the subscription tools the local API runs as the clients (the server build, which routes no client configs). */
+  apiClients?: boolean
   /** Settings for a first start (no state.json yet), e.g. the container's API on by default. */
   initial?: (defaults: Settings) => Partial<Omit<Settings, 'clients'>>
 }
@@ -79,6 +83,8 @@ export class Core extends EventEmitter {
   readonly proxy: ProxyManager
   readonly headroomService: HeadroomService
   readonly clients: ClientManager
+  /** The clients are the API's tools (server build). */
+  private readonly serverClients: boolean
   readonly subscriptions: Subscriptions
   readonly subscriptionApi: SubscriptionApi
   readonly monitor: StatusMonitor
@@ -121,8 +127,7 @@ export class Core extends EventEmitter {
       // exists): otherwise the request goes direct, as it would with the proxy off.
       route: async (id) => {
         const { proxyPort, codexPort, caFile } = store.settings
-        const ok = id === 'codex' ? await proxy.ownsPort(codexPort) : existsSync(caFile) && (await proxy.ownsPort(proxyPort))
-        return ok ? buildProxyEnv(proxyPort, caFile, codexPort) : null
+        return (await this.routed(id)) ? buildProxyEnv(proxyPort, caFile, codexPort) : null
       },
       portOwner: async (port) => {
         const owner = await portOwner(port, runner)
@@ -149,8 +154,21 @@ export class Core extends EventEmitter {
       compressorInfo: () => this.headroomService.info(),
       compressor: async (info) => compressorStatus(info, await this.headroom().health()),
       stats: () => this.headroom().stats(),
-      clients: async () => clients.list
+      clients: async () => opts.apiClients ? this.apiClientList() : clients.list
     })
+    this.serverClients = !!opts.apiClients
+  }
+
+  /** Whether the API sends a tool's requests through our proxy: only while our service holds the port it would use. */
+  private async routed(id: SubscriptionId): Promise<boolean> {
+    const { proxyPort, codexPort, caFile } = this.store.settings
+    return id === 'codex' ? this.proxy.ownsPort(codexPort) : existsSync(caFile) && (await this.proxy.ownsPort(proxyPort))
+  }
+
+  private async apiClientList(): Promise<ClientInfo[]> {
+    const { subscriptions } = await this.subscriptionApi.state()
+    const routed = Object.fromEntries(await Promise.all(subscriptions.map(async (s) => [s.id, await this.routed(s.id)] as const)))
+    return apiClients(subscriptions, routed, new Date().toISOString())
   }
 
   private headroom(): HeadroomBackend {
@@ -505,7 +523,7 @@ export class Core extends EventEmitter {
       [IPC.getStatus]: () => this.monitor.current,
       [IPC.refreshStatus]: async ({ progress }) => {
         progress({ step: 'clients', state: 'running' })
-        const summary = clientsStatus(await this.clients.checkNow())
+        const summary = clientsStatus(this.serverClients ? await this.apiClientList() : await this.clients.checkNow())
         progress({ step: 'clients', state: 'done', health: summary.health, detail: summary.detail })
         return this.monitor.refresh(progress)
       },

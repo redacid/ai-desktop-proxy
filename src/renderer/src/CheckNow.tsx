@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AppStatus, CheckProgress, CheckStep, Health } from '@shared/ipc'
 
-const STEPS: [CheckStep, string][] = [
-  ['clients', 'Client configs: Claude Code, Codex'],
+const STEPS = (): [CheckStep, string][] => [
+  ['clients', window.api.platform === 'server' ? 'Clients: Claude Code, Codex run by the API' : 'Client configs: Claude Code, Codex'],
   ['proxy', 'Proxy: mitmproxy ports and service'],
   ['compressor', 'headroom: health check'],
   ['stats', 'headroom: savings statistics']
@@ -54,7 +54,7 @@ export function CheckNow({ onStatus }: { onStatus: (status: AppStatus) => void }
       {run && (
         <div className="check-panel" role="status" aria-live="polite">
           <ul>
-            {STEPS.map(([id, label]) => {
+            {STEPS().map(([id, label]) => {
               const p = run.steps[id]
               return (
                 <li key={id} className={p?.state ?? (running ? 'running' : 'skipped')}>

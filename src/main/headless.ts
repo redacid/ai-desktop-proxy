@@ -11,7 +11,8 @@ import { WebServer } from './web'
 /**
  * The server build: the app without Electron, for a container. It runs under plain Node, serves the renderer as a
  * web interface, and runs mitmproxy and headroom as its own children (there is no systemd user manager), from the
- * same unit files the desktop writes. There are no clients to route and no tray. Configured from the environment:
+ * same unit files the desktop writes. There are no client configs to route and no tray;
+ * the Overview's clients are the tools the local API runs. Configured from the environment:
  *
  * - ADP_WEB_HOST / ADP_WEB_PORT: the web interface (default 0.0.0.0:8080)
  * - ADP_WEB_PASSWORD or ADP_WEB_PASSWORD_FILE: its password; ADP_WEB_AUTH=none turns the login off
@@ -49,6 +50,7 @@ const core = new Core({
   version,
   resource: (...parts) => join(env.ADP_RESOURCES || join(root, 'resources'), ...parts),
   adapters: [],
+  apiClients: true,
   tools: false,
   runner: supervisor.runner,
   exposure: {
