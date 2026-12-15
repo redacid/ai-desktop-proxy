@@ -11,8 +11,8 @@ import type { ApiRequestEntry } from '@shared/ipc'
 /** At most this many requests, none older than MAX_AGE_MS. */
 export const MAX_ENTRIES = 100
 export const MAX_AGE_MS = 10 * 60_000
-/** Request and response bodies are cut to this many characters each. */
-export const MAX_BODY_CHARS = 64 * 1024
+/** Request and response bodies are cut to this many characters each (an agent's request is often over 64 KiB). */
+export const MAX_BODY_CHARS = 256 * 1024
 
 const current = new AsyncLocalStorage<ApiRequestEntry>()
 

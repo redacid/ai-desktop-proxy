@@ -24,8 +24,14 @@ describe('bodyTokens', () => {
     expect(text(bodyTokens(sse, { readable: false }))).toBe('event: message_start\ndata: {\n  "type": "message_start"\n}\n\ndata: [DONE]\n\n')
   })
 
-  it('leaves a body that is not JSON, such as one cut at the limit, to be shown as it came', () => {
-    expect(bodyTokens('{"model": "claude', { readable: false })).toBeNull()
+  it('formats a body cut at the limit up to the cut, even inside a string', () => {
+    const cut = '{"model":"gpt-6","input":[{"role":"user","content":"line 1\\nline 2 and mo'
+    expect(text(bodyTokens(cut, { readable: false }))).toBe('{\n  "model": "gpt-6",\n  "input": [\n    {\n      "role": "user",\n      "content": "line 1\\nline 2 and mo')
+    expect(bodyTokens(cut, { readable: true })).toContainEqual(['str', '"line 1\n        line 2 and mo'])
+    expect(text(bodyTokens('{"a":"x\\', { readable: true }))).toBe('{\n  "a": "x')
+  })
+
+  it('leaves plain text to be shown as it came', () => {
     expect(bodyTokens('plain text', { readable: true })).toBeNull()
   })
 })

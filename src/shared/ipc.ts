@@ -303,7 +303,7 @@ export interface ApiSettings {
   logRequests: boolean
 }
 
-/** One request to the API in the request log. Bodies are cut to 64 KiB; the *Chars fields give the full size. */
+/** One request to the API in the request log. Bodies are cut to 256 KiB; the *Chars fields give the full size. */
 export interface ApiRequestEntry {
   id: string
   /** ISO time the request came in. */

@@ -239,7 +239,7 @@ Turn on **Request log** at the bottom of the API tab to see what goes through th
 its time, the client (from its User-Agent), the endpoint, the model it asked for, which subscription and model
 answered it (after the default model from the API tab and the Codex fallback) and whether that tool's own traffic
 went through the proxy or direct, the status, how long it took and the tokens in and out. Click a row for the
-request body and what was sent back (for a streamed answer, the events as they went out). Bodies over 64 KiB are cut.
+request body and what was sent back (for a streamed answer, the events as they went out). Bodies over 256 KiB are cut.
 
 Two checkboxes above the table change only how bodies look, and are remembered by the window:
 
@@ -248,7 +248,7 @@ Two checkboxes above the table change only how bodies look, and are remembered b
 - **Text with line breaks** (on by default) shows the text inside JSON strings, such as prompts and system
   instructions, with real line breaks instead of `\n` escapes, indented under the line it starts on.
 
-A body cut at 64 KiB is no longer valid JSON and is shown as it came.
+A body cut at 256 KiB is formatted up to the cut.
 
 The log is kept in memory only, for the last 10 minutes and at most 100 requests, and is never written to disk;
 turning the switch off forgets it. It is off by default, because the bodies hold your prompts, code and answers.
