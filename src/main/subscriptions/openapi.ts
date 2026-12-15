@@ -45,8 +45,14 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
           operationId: 'listModels',
           tags: ['OpenAI-compatible'],
           summary: 'Models of the installed, logged-in subscriptions',
+          description: 'With an `anthropic-version` header the list has the Anthropic Models API shape (`AnthropicModelList`); '
+            + 'every id there works as the `model` of POST /messages.',
+          parameters: [{ name: 'anthropic-version', in: 'header', required: false, schema: { type: 'string' }, description: 'Sent by Anthropic clients; selects the Anthropic shape' }],
           responses: {
-            200: { description: 'Models', content: { 'application/json': { schema: { $ref: '#/components/schemas/ModelList' } } } },
+            200: {
+              description: 'Models',
+              content: { 'application/json': { schema: { oneOf: [{ $ref: '#/components/schemas/ModelList' }, { $ref: '#/components/schemas/AnthropicModelList' }] } } }
+            },
             401: error
           }
         }
@@ -276,6 +282,28 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
           type: 'object',
           required: ['object', 'data'],
           properties: { object: { const: 'list' }, data: { type: 'array', items: { $ref: '#/components/schemas/Model' } } }
+        },
+        AnthropicModelList: {
+          type: 'object',
+          required: ['data', 'has_more', 'first_id', 'last_id'],
+          properties: {
+            data: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['type', 'id', 'display_name', 'created_at'],
+                properties: {
+                  type: { const: 'model' },
+                  id: { type: 'string', examples: models.length ? models : ['claude/sonnet'] },
+                  display_name: { type: 'string' },
+                  created_at: { type: 'string', format: 'date-time' }
+                }
+              }
+            },
+            has_more: { const: false },
+            first_id: { type: ['string', 'null'] },
+            last_id: { type: ['string', 'null'] }
+          }
         },
         Message: {
           type: 'object',

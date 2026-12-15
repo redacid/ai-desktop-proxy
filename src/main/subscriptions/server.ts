@@ -283,10 +283,15 @@ export class ApiServer extends EventEmitter {
     }
     try {
       if (req.method === 'GET' && path === '/v1/models') {
-        // An Anthropic client lists models to narrow its picker to them; ours are not its names, so it gets
-        // no listing (a 4xx) and keeps its own.
-        if (req.headers['anthropic-version']) return apiError(res, 404, 'No Anthropic model listing: use the model names your client knows', 'not_found_error')
         const models = await this.deps.models()
+        // An Anthropic client (JetBrains AIR's Anthropic account, Claude Code's gateway discovery) reads the
+        // Models API's shape; every id routes, as parseModel takes "<subscription>/<model>".
+        if (req.headers['anthropic-version']) {
+          return sendJson(res, 200, {
+            data: models.map((m) => ({ type: 'model', id: m.id, display_name: m.id, created_at: '1970-01-01T00:00:00Z' })),
+            has_more: false, first_id: models[0]?.id ?? null, last_id: models.at(-1)?.id ?? null
+          })
+        }
         return sendJson(res, 200, { object: 'list', data: models.map((m) => ({ id: m.id, object: 'model', created: 0, owned_by: m.owner })) })
       }
       if (req.method === 'POST' && path === '/v1/chat/completions') return await this.chat(req, res)

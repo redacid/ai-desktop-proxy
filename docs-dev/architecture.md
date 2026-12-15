@@ -190,8 +190,10 @@ direct. The API never starts or waits for the proxy.
 
 All three formats (chat completions, Anthropic Messages, OpenAI Responses) parse into the same `ChatTurn[]` and
 `ClientTool[]` and run through `ApiServer.serve`; only the `Writer` differs. Provider model names (`claude-…`,
-`gpt-…`) map to a subscription in `parseModel`. An Anthropic `GET /v1/models` (with `anthropic-version`) gets a 404
-on purpose: Claude Agent narrows its model picker to a gateway's listing, and ours has no Claude model names.
+`gpt-…`) map to a subscription in `parseModel`. An Anthropic `GET /v1/models` (with `anthropic-version`) gets the same
+models in the Anthropic Models API shape (`type`, `id`, `display_name`, `created_at`, `has_more`, `first_id`,
+`last_id`): JetBrains AIR's Anthropic account fills its model list from it (a 404 failed its Test Connection), and an
+id like `claude/sonnet` or `codex/gpt-6-luna` routes through `parseModel` when a client sends it back.
 With functions, the tool also gets `bridgeNote` in its system prompt: it runs read-only in an empty folder, and
 without the note it took its own sandbox for the agent's and refused to write. The note names the tool's own folder, because Claude Code
 puts it into its instructions even with `--system-prompt`, and the model then wrote the agent's files there. A system prompt over 64 KiB goes to
