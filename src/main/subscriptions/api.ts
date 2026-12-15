@@ -31,6 +31,15 @@ export function validateApiSettings(s: ApiSettings, taken: { port: number; what:
   return null
 }
 
+/**
+ * The asked model when the login offers it (or the offer is unknown), otherwise the default from the API tab.
+ * Codex agents in IDEs pick from their own model list, which a ChatGPT login may not have ("model is not
+ * supported when using Codex with a ChatGPT account").
+ */
+export function chooseModel(asked: string, offered: string[], fallback: string): string {
+  return !offered.length || offered.includes(asked) || !fallback ? asked : fallback
+}
+
 export interface SubscriptionApiDeps {
   prefs: () => ApiPrefs
   save: (prefs: ApiPrefs) => Promise<void>
@@ -77,7 +86,7 @@ export class SubscriptionApi extends EventEmitter {
         const source = sources[id]
         return ask(id, {
           // Settings from the API tab, not from the request: the request picks only the model.
-          program, model: model || tuning[id].model || (await this.defaultModel(id)), messages, onDelta, signal, tuning: tuning[id],
+          program, model: await this.model(id, model), messages, onDelta, signal, tuning: tuning[id],
           env: await this.deps.subscriptions.environment(id, source),
           proxy: (await this.deps.route?.(id)) ?? null,
           // With the caller's functions the process lives for the whole agent loop; the bridge stops it when idle.
@@ -90,6 +99,14 @@ export class SubscriptionApi extends EventEmitter {
       if (finished) this.infos = null
       this.emit('change')
     }
+  }
+
+  /** The model a request runs with (see chooseModel). */
+  private async model(id: SubscriptionId, asked: string): Promise<string> {
+    const fallback = this.deps.prefs().tuning[id].model || (await this.defaultModel(id))
+    if (!asked || id !== 'codex') return asked || fallback
+    const offered = (await this.subscriptionInfos()).find((s) => s.id === id)?.models.map((m) => m.id.split('/').slice(1).join('/')) ?? []
+    return chooseModel(asked, offered, fallback)
   }
 
   /** Codex's default in its config may be one a ChatGPT login cannot use: take the first it lists. */

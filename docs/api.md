@@ -112,7 +112,7 @@ Each subscription card on the **API** tab has **Model settings**, used for every
 
 | Setting | Tools | What it does |
 |---|---|---|
-| Default model | all | The model for requests that name only `claude`, `codex` or `gemini` |
+| Default model | all | The model for requests that name only `claude`, `codex` or `gemini`; for Codex also for requests that name a model your login does not offer (agents in IDEs pick from their own list) |
 | Reasoning | Claude Code, Codex | How much the model thinks before answering: Claude Code `low` to `max`; Codex `low` to `max` or `ultra`, as each model allows (the list follows the chosen default model) |
 | Verbosity | Codex | How long answers are: `low`, `medium`, `high` |
 | Fast | Codex | Codex's Fast mode: quicker answers that use more of your plan's limits |
@@ -162,7 +162,8 @@ For the agents, turn on **JetBrains agents** on the API tab. The IDE's own agent
 
 - **Codex (AI Desktop Proxy)** runs `npx --yes @agentclientprotocol/codex-acp` with a Codex configuration the app
   keeps in `~/.config/ai-desktop-proxy/jetbrains/codex`: this API as its only provider, the key, and the default
-  model set for Codex on the API tab (or the first model your login offers).
+  model set for Codex on the API tab (or the first model your login offers). A model picked in the agent's menu that
+  your login does not offer is replaced with that default.
 - **Claude Agent (AI Desktop Proxy)** runs `npx --yes @agentclientprotocol/claude-agent-acp` with this API's address
   and key in its environment, and its own Claude Code settings folder `~/.config/ai-desktop-proxy/jetbrains/claude`,
   so your `~/.claude` (and its login) does not get in the way. Its sessions and settings stay in that folder;
