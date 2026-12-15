@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.17 — 2026-12-15
+
+Changes since 0.2.16.
+
+- Add JetBrains agents that answer through the local API (#20) (f79bc2e)
+
 ## 0.2.16 — 2026-12-15
 
 Changes since 0.2.15.
