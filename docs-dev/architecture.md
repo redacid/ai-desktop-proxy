@@ -117,6 +117,9 @@ port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is invo
 | `subscriptions/cli.ts` | Headless runs of Claude Code (`-p`, stream-json), Codex CLI (`exec --json`) and Gemini CLI (`--output-format json`): argument building, transcript of a chat, output parsing, error kinds (login, limit, missing, timeout), API keys stripped from the environment |
 | `subscriptions/logins.ts` | `Subscriptions`: per tool installed/version/login state and models (`codex debug models`), and the app's own logins in `<userData>/subscriptions/<id>` (link + pasted code; Gemini in a pseudo-terminal through Python's `pty`) |
 | `subscriptions/server.ts` | `ApiServer`: OpenAI-compatible `/v1/models` and `/v1/chat/completions` (JSON and SSE) on 127.0.0.1 with a bearer key, at most four tool processes at once; `/docs` and `/openapi.json` without the key (live models in the spec only with it); every request must carry a `Host` of 127.0.0.1, localhost or [::1] on our port, against DNS rebinding |
+| `subscriptions/anthropic.ts` | Anthropic Messages format (`/v1/messages`, `count_tokens`): request to `ChatTurn`s and tools (`tool_result` blocks last, so a waiting bridge session finds them), answer as a message or its event stream |
+| `subscriptions/responses.ts` | OpenAI Responses format (`/v1/responses`): input items to `ChatTurn`s; function, free-form (`custom`, as a one-argument `input` function) and namespaced tools (`additional_tools` items; non-default namespaces offered as `<ns>__<name>`, called back with `namespace`); answer as a response or its event stream |
+| `subscriptions/wire.ts` | `Writer` (how a format writes text, the end and errors), JSON and SSE helpers, shared image and name checks |
 | `subscriptions/bridge.ts` | `ToolBridge`: function calling (`tools`) through an MCP server per tool process at `/mcp/<token>`; holds the model's calls until the caller sends their results, stops idle sessions |
 | `subscriptions/openapi.ts` | OpenAPI 3.1 description (current models as `model` examples) and the Swagger UI page, which loads swagger-ui-dist from jsDelivr pinned with SRI hashes |
 | `subscriptions/api.ts` | `SubscriptionApi`: settings (`api` in `state.json`), start/stop, key, cached subscription checks for the API tab |
@@ -183,6 +186,15 @@ Gemini CLI get `HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS` and `NO_PROXY` in their envi
 `-c openai_base_url=<Codex listener>`. Only while our service holds that port (the same check that keeps clients from
 sending credentials to a foreign listener) and, for the HTTPS proxy, the CA file exists; otherwise the request goes
 direct. The API never starts or waits for the proxy.
+
+All three formats (chat completions, Anthropic Messages, OpenAI Responses) parse into the same `ChatTurn[]` and
+`ClientTool[]` and run through `ApiServer.serve`; only the `Writer` differs. Provider model names (`claude-…`,
+`gpt-…`) map to a subscription in `parseModel`. An Anthropic `GET /v1/models` (with `anthropic-version`) gets a 404
+on purpose: Claude Agent narrows its model picker to a gateway's listing, and ours has no Claude model names.
+With functions, the tool also gets `BRIDGE_NOTE` in its system prompt: it runs read-only in an empty folder, and
+without the note it took its own sandbox for the agent's and refused to write. A system prompt over 64 KiB goes to
+Claude Code with `--system-prompt-file` (Linux limits one argument to 128 KiB; an agent's prompt with its tool
+descriptions can pass it).
 
 Function calling goes through the tools' MCP support (`bridge.ts`). A request with `tools` starts the CLI with one MCP
 server, `client`, served by the API itself at `/mcp/<token>` (streamable HTTP, JSON responses; the random token in

@@ -113,6 +113,15 @@ export const GEMINI_TOOLS = ['read_file', 'read_many_files', 'list_directory', '
  */
 export const CODEX_DISABLED = ['shell_tool', 'unified_exec', 'view_image', 'apps', 'plugins', 'browser_use', 'computer_use', 'in_app_browser']
 
+/**
+ * Told to the model when the caller's functions are offered. The tool runs read-only in an empty folder and says
+ * so in its own instructions; without this the model takes that for the caller's environment and refuses to
+ * write files that the caller's own tools (a coding agent's shell or patch tool) could write.
+ */
+export const BRIDGE_NOTE = 'The functions of the "client" MCP server belong to the program that sent this request and run in its environment, '
+  + 'with its files and permissions. Your own sandbox, working folder and approval settings do not apply to them; '
+  + 'what the instructions above say about the environment (folders, sandbox, permissions) describes where they run.'
+
 /** Name of the MCP server that offers the API caller's functions to the tool. */
 export const MCP_SERVER = 'client'
 /** How long a tool waits for one function result from the caller (the bridge stops idle sessions sooner). */
@@ -124,9 +133,16 @@ function codexMcp(url: string | null): string {
   return `{${MCP_SERVER}={url=${JSON.stringify(url)},tool_timeout_sec=${MCP_CALL_TIMEOUT_S},default_tools_approval_mode="approve"}}`
 }
 
+/**
+ * Longest system prompt passed as an argument; a coding agent's (with its tool descriptions) can pass Linux's
+ * 128 KiB limit for one argument, so a longer one goes to Claude Code as a file (`systemFile`).
+ */
+export const SYSTEM_ARG_MAX = 64 * 1024
+
 /** The tool's arguments (without the program) and what it reads from stdin. */
 export function command(id: SubscriptionId, model: string, system: string, prompt: string, proxy: ProxyEnv | null = null,
-  mcpUrl: string | null = null, images: (ChatImage & { file: string })[] = [], tuning: ModelTuning = NO_TUNING): { args: string[]; stdin: string } {
+  mcpUrl: string | null = null, images: (ChatImage & { file: string })[] = [], tuning: ModelTuning = NO_TUNING,
+  systemFile: string | null = null): { args: string[]; stdin: string } {
   if (model && !MODEL_NAME.test(model)) throw new CliError(`${SUBSCRIPTIONS[id].name}: invalid model name ${JSON.stringify(model)}`)
   // Validated when saved (validateApiSettings); checked again because they go on the command line.
   const effort = EFFORTS[id].includes(tuning.effort) ? tuning.effort : ''
@@ -138,7 +154,8 @@ export function command(id: SubscriptionId, model: string, system: string, promp
       '--strict-mcp-config', '--no-session-persistence', '--setting-sources', 'project', ...pick]
     // The caller's functions (see bridge.ts): our MCP server is the only one, and its tools are the only ones allowed.
     if (mcpUrl) args.push('--mcp-config', JSON.stringify({ mcpServers: { [MCP_SERVER]: { type: 'http', url: mcpUrl } } }), '--allowedTools', `mcp__${MCP_SERVER}`)
-    if (system) args.push('--system-prompt', system)
+    if (systemFile) args.push('--system-prompt-file', systemFile)
+    else if (system) args.push('--system-prompt', system)
     if (!images.length) return { args, stdin: prompt }
     // Images go in as content blocks of one stream-json user message, after the text that refers to them.
     args.push('--input-format', 'stream-json')
@@ -302,13 +319,19 @@ export interface AskOptions {
 /** Asks one tool once; resolves with its whole answer. */
 export async function ask(id: SubscriptionId, o: AskOptions): Promise<Answer> {
   const name = SUBSCRIPTIONS[id].name
-  const { system, prompt, images } = transcript(o.messages)
+  const { system: given, prompt, images } = transcript(o.messages)
+  const system = o.mcpUrl ? [given, BRIDGE_NOTE].filter(Boolean).join('\n\n') : given
   // An empty folder: the tool finds no project files or instructions of its own there (only the request's images).
   const cwd = await fs.mkdtemp(join(tmpdir(), 'ai-desktop-proxy-api-'))
   try {
     const files = images.map((image, i) => ({ ...image, file: join(cwd, `image-${i + 1}.${image.mediaType.split('/')[1]}`) }))
     if (id === 'codex') await Promise.all(files.map((f) => fs.writeFile(f.file, Buffer.from(f.data, 'base64'))))
-    const { args, stdin } = command(id, o.model, system, prompt, o.proxy ?? null, o.mcpUrl ?? null, files, o.tuning)
+    let systemFile: string | null = null
+    if (id === 'claude' && Buffer.byteLength(system) > SYSTEM_ARG_MAX) {
+      systemFile = join(cwd, 'system-prompt.txt')
+      await fs.writeFile(systemFile, system)
+    }
+    const { args, stdin } = command(id, o.model, system, prompt, o.proxy ?? null, o.mcpUrl ?? null, files, o.tuning, systemFile)
     let env = proxyEnvironment(o.env, id, o.proxy ?? null)
     if (o.mcpUrl && id === 'claude') env = { ...env, MCP_TOOL_TIMEOUT: String(MCP_CALL_TIMEOUT_S * 1000) }
     if (id === 'gemini') {
