@@ -210,6 +210,9 @@ the written-out conversation. A session idle for 10 minutes, a cancelled request
 at most 8 sessions wait at once (the oldest idle one goes). The process may run for up to 2 hours. Gemini CLI is not
 wired up yet: requests with `tools` for it get 400.
 
+A Codex model that the login does not list (`codex debug models`) is replaced with the default model
+(`chooseModel`): agents in IDEs offer their own model list, and a ChatGPT login rejects the others with 400.
+
 Model settings (`api.tuning` in `state.json`, set on the API tab) apply to every request; request options such as
 `reasoning_effort` are ignored, so a caller cannot raise how much of the plan a request uses. `validateApiSettings`
 accepts only known values (`EFFORTS`, `VERBOSITY` in `ipc.ts`, `MODEL_NAME` for the default model) and `command()`

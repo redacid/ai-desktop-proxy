@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { NO_TUNING } from '@shared/ipc'
-import { validateApiSettings } from './api'
+import { chooseModel, validateApiSettings } from './api'
 
 const sources = { claude: 'existing', codex: 'app', gemini: 'existing' } as const
 const tuning = { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } }
@@ -27,5 +27,14 @@ describe('validateApiSettings', () => {
     expect(bad('claude', { fast: true })).toMatch(/Fast/)
     expect(bad('codex', { model: '--dangerously-bypass-approvals-and-sandbox' })).toMatch(/default model/)
     expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: 'yes' as unknown as boolean }, [])).toMatch(/JetBrains/)
+  })
+})
+
+describe('chooseModel', () => {
+  it('keeps a model the login offers and replaces one it does not', () => {
+    expect(chooseModel('gpt-6-sol', ['gpt-6-sol', 'gpt-6-luna'], 'gpt-6-luna')).toBe('gpt-6-sol')
+    expect(chooseModel('gpt-6.2-sol', ['gpt-6-sol', 'gpt-6-luna'], 'gpt-6-luna')).toBe('gpt-6-luna')
+    expect(chooseModel('gpt-6.2-sol', [], 'gpt-6-luna')).toBe('gpt-6.2-sol')
+    expect(chooseModel('gpt-6.2-sol', ['gpt-6-sol'], '')).toBe('gpt-6.2-sol')
   })
 })
