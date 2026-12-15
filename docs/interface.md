@@ -86,6 +86,18 @@ See [Tools](tools.md) for what each tool does and what its buttons change.
 
 See [Local API](api.md) for the models, the limits and examples.
 
+## Requests: what goes through the API
+
+| Control | Meaning |
+|---|---|
+| Request log switch | Off by default. While on, the tab lists the latest requests to the API (last 10 minutes, at most 100), refreshed every 2 seconds; turning it off forgets them |
+| Table | Time, client, endpoint, model asked, the subscription and model that answered it (proxy or direct), status, time taken, tokens in and out |
+| Row | Click for the request and the response, plus the functions offered and called |
+| Format and colour JSON | Indents and colours the bodies; off shows them as they came |
+| Text with line breaks | Shows the text inside JSON strings with real line breaks |
+
+Kept in memory only; see [Request log](api.md#request-log).
+
 ## Settings: app updates and connection settings
 
 [![Settings tab: application update preferences and the proxy, Codex and headroom connection settings](images/settings.png)](images/settings.png)

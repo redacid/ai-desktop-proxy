@@ -550,7 +550,8 @@ export class Core extends EventEmitter {
       [IPC.toolAction]: (_c, id: ToolId, action: ToolAction) => this.toolAction(id, action),
       [IPC.getApi]: () => this.subscriptionApi.state(true),
       [IPC.saveApi]: (_c, s: ApiSettings) => this.saveApi(s),
-      [IPC.apiAction]: (_c, a: ApiAction) => this.apiAction(a)
+      [IPC.apiAction]: (_c, a: ApiAction) => this.apiAction(a),
+      [IPC.apiRequests]: () => this.subscriptionApi.server.log.list()
     }
     return h as Record<string, Handler>
   }

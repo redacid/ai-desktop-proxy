@@ -45,6 +45,7 @@ const api: Api = {
   getApi: () => ipcRenderer.invoke(IPC.getApi),
   saveApi: (settings) => ipcRenderer.invoke(IPC.saveApi, settings),
   apiAction: (action) => ipcRenderer.invoke(IPC.apiAction, action),
+  apiRequests: () => ipcRenderer.invoke(IPC.apiRequests),
   onApi: (listener) => {
     const handler = (_: unknown, state: ApiState): void => listener(state)
     ipcRenderer.on(IPC.apiChanged, handler)

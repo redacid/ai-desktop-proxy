@@ -163,8 +163,8 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
     setBusy(true)
     setError(null)
     try {
-      const { enabled, sources, tuning, jetbrains } = state
-      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, ...patch })
+      const { enabled, sources, tuning, jetbrains, logRequests } = state
+      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, logRequests, ...patch })
       setState(result.state)
       setPort(String(result.state.port))
       if (result.error) setError(result.error)

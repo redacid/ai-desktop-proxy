@@ -71,6 +71,7 @@ export const webApi: Api = {
   getApi: call(IPC.getApi),
   saveApi: call(IPC.saveApi),
   apiAction: call(IPC.apiAction),
+  apiRequests: call(IPC.apiRequests),
   onApi: (l) => on(IPC.apiChanged, l as Listener),
   onCheckProgress: (l) => on(IPC.checkProgress, l as Listener)
 }

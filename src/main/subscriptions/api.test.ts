@@ -1,32 +1,34 @@
 import { describe, expect, it } from 'vitest'
 import { NO_TUNING } from '@shared/ipc'
-import { chooseModel, validateApiSettings } from './api'
+import type { ApiPrefs } from '../store'
+import { chooseModel, SubscriptionApi, validateApiSettings } from './api'
+import type { Subscriptions } from './logins'
 
 const sources = { claude: 'existing', codex: 'app', gemini: 'existing' } as const
 const tuning = { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } }
 
 describe('validateApiSettings', () => {
   it('accepts a free port and known login choices', () => {
-    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false }, [{ port: 8877, what: 'the proxy' }])).toBeNull()
+    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false }, [{ port: 8877, what: 'the proxy' }])).toBeNull()
   })
   it('refuses ports out of range or used by the proxy, Codex listener or headroom', () => {
-    expect(validateApiSettings({ enabled: true, port: 80, sources, tuning, jetbrains: false }, [])).toMatch(/1024/)
-    expect(validateApiSettings({ enabled: true, port: 8877, sources, tuning, jetbrains: false }, [{ port: 8877, what: 'the proxy' }])).toBe('the API port is already used by the proxy')
+    expect(validateApiSettings({ enabled: true, port: 80, sources, tuning, jetbrains: false, logRequests: false }, [])).toMatch(/1024/)
+    expect(validateApiSettings({ enabled: true, port: 8877, sources, tuning, jetbrains: false, logRequests: false }, [{ port: 8877, what: 'the proxy' }])).toBe('the API port is already used by the proxy')
   })
   it('refuses an unknown login choice', () => {
-    expect(validateApiSettings({ enabled: true, port: 8879, sources: { ...sources, gemini: 'other' as 'app' }, tuning, jetbrains: false }, [])).toMatch(/gemini/)
+    expect(validateApiSettings({ enabled: true, port: 8879, sources: { ...sources, gemini: 'other' as 'app' }, tuning, jetbrains: false, logRequests: false }, [])).toMatch(/gemini/)
   })
   it('accepts each tool\'s own options and refuses the rest', () => {
     const ok = { ...tuning, claude: { ...NO_TUNING, model: 'opus', effort: 'max' }, codex: { model: 'gpt-6-sol', effort: 'ultra', verbosity: 'low', fast: true } }
-    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning: ok, jetbrains: false }, [])).toBeNull()
+    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning: ok, jetbrains: false, logRequests: false }, [])).toBeNull()
     const bad = (id: 'claude' | 'codex' | 'gemini', t: object): string | null =>
-      validateApiSettings({ enabled: true, port: 8879, sources, tuning: { ...tuning, [id]: { ...NO_TUNING, ...t } }, jetbrains: false }, [])
+      validateApiSettings({ enabled: true, port: 8879, sources, tuning: { ...tuning, [id]: { ...NO_TUNING, ...t } }, jetbrains: false, logRequests: false }, [])
     expect(bad('claude', { effort: 'ultra' })).toMatch(/reasoning level/)
     expect(bad('gemini', { effort: 'low' })).toMatch(/reasoning level/)
     expect(bad('claude', { verbosity: 'low' })).toMatch(/verbosity/)
     expect(bad('claude', { fast: true })).toMatch(/Fast/)
     expect(bad('codex', { model: '--dangerously-bypass-approvals-and-sandbox' })).toMatch(/default model/)
-    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: 'yes' as unknown as boolean }, [])).toMatch(/JetBrains/)
+    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: 'yes' as unknown as boolean, logRequests: false }, [])).toMatch(/JetBrains/)
   })
 })
 
@@ -36,5 +38,17 @@ describe('chooseModel', () => {
     expect(chooseModel('gpt-6.2-sol', ['gpt-6-sol', 'gpt-6-luna'], 'gpt-6-luna')).toBe('gpt-6-luna')
     expect(chooseModel('gpt-6.2-sol', [], 'gpt-6-luna')).toBe('gpt-6.2-sol')
     expect(chooseModel('gpt-6.2-sol', ['gpt-6-sol'], '')).toBe('gpt-6.2-sol')
+  })
+})
+
+describe('SubscriptionApi request log', () => {
+  it('takes the setting when it applies the settings, which are loaded after it is made', async () => {
+    let prefs: ApiPrefs = { enabled: false, port: 8879, key: 'k', sources, tuning, jetbrains: false, logRequests: false }
+    const api = new SubscriptionApi({
+      prefs: () => prefs, save: async (p) => { prefs = p }, subscriptions: {} as Subscriptions, portOwner: async () => null
+    })
+    prefs = { ...prefs, logRequests: true }
+    await api.apply()
+    expect(api.server.log.enabled).toBe(true)
   })
 })

@@ -21,6 +21,8 @@ export interface ApiPrefs {
   tuning: Record<SubscriptionId, ModelTuning>
   /** Agents for JetBrains AI Assistant (subscriptions/jetbrains.ts). */
   jetbrains: boolean
+  /** Keep the latest API requests in memory for the API tab (subscriptions/requestlog.ts). */
+  logRequests: boolean
 }
 
 export const DEFAULT_API_PORT = 8879
@@ -52,7 +54,8 @@ export const DEFAULT_SETTINGS: Settings = {
   api: {
     enabled: false, port: DEFAULT_API_PORT, key: '', sources: { claude: 'existing', codex: 'existing', gemini: 'existing' },
     tuning: { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } },
-    jetbrains: false
+    jetbrains: false,
+    logRequests: false
   }
 }
 

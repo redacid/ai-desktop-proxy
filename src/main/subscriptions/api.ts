@@ -5,6 +5,7 @@ import type { ApiPrefs } from '../store'
 import { ask, MODEL_NAME, SUBSCRIPTION_IDS } from './cli'
 import type { JetbrainsAgents } from './jetbrains'
 import type { Subscriptions } from './logins'
+import { noteRoute } from './requestlog'
 import { ApiServer, newKey } from './server'
 
 /** How long a subscription check (versions, logins, Codex's models) stays fresh. */
@@ -16,6 +17,7 @@ const SESSION_TIMEOUT_MS = 2 * 60 * 60_000
 export function validateApiSettings(s: ApiSettings, taken: { port: number; what: string }[]): string | null {
   if (!Number.isInteger(s.port) || s.port < 1024 || s.port > 65535) return 'API port must be a whole number from 1024 to 65535'
   if (typeof s.jetbrains !== 'boolean') return 'invalid JetBrains agents setting'
+  if (typeof s.logRequests !== 'boolean') return 'invalid request log setting'
   const clash = taken.find((t) => t.port === s.port)
   if (clash) return `the API port is already used by ${clash.what}`
   for (const id of SUBSCRIPTION_IDS) {
@@ -84,11 +86,14 @@ export class SubscriptionApi extends EventEmitter {
         if (!program) throw new Error(`${id} is not installed`)
         const { sources, tuning } = this.deps.prefs()
         const source = sources[id]
+        const ran = await this.model(id, model)
+        const proxy = (await this.deps.route?.(id)) ?? null
+        noteRoute(ran, proxy ? 'proxy' : 'direct')
         return ask(id, {
           // Settings from the API tab, not from the request: the request picks only the model.
-          program, model: await this.model(id, model), messages, onDelta, signal, tuning: tuning[id],
+          program, model: ran, messages, onDelta, signal, tuning: tuning[id],
           env: await this.deps.subscriptions.environment(id, source),
-          proxy: (await this.deps.route?.(id)) ?? null,
+          proxy,
           // With the caller's functions the process lives for the whole agent loop; the bridge stops it when idle.
           ...(mcpUrl ? { mcpUrl, timeoutMs: SESSION_TIMEOUT_MS } : {})
         })
@@ -149,6 +154,8 @@ export class SubscriptionApi extends EventEmitter {
   async apply(): Promise<void> {
     const prefs = this.deps.prefs()
     if (!prefs.key) await this.deps.save({ ...prefs, key: newKey() })
+    // Here, not in the constructor: the settings are loaded only after that.
+    this.server.log.enabled = prefs.logRequests
     this.error = null
     if (!prefs.enabled) {
       await this.server.stop()
@@ -190,7 +197,8 @@ export class SubscriptionApi extends EventEmitter {
       const { model, effort, verbosity, fast } = settings.tuning[id]
       return [id, { model, effort, verbosity, fast }]
     })) as Record<SubscriptionId, ModelTuning>
-    await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning, jetbrains: settings.jetbrains })
+    await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning, jetbrains: settings.jetbrains, logRequests: settings.logRequests })
+    this.server.log.enabled = settings.logRequests
     this.infos = null
     if (prefs.enabled !== settings.enabled || prefs.port !== settings.port || (settings.enabled && !this.server.listening)) await this.apply()
     else {

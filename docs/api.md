@@ -233,6 +233,28 @@ its answer as it writes; Codex and Gemini CLI send it in one piece at the end. T
 its usage limit is reached, `404` for an unknown model, `503` when the tool is not installed, `504` after 10 minutes
 without an answer, `502` for anything else. The tab shows the last error.
 
+### Request log
+
+Turn on **Request log** on the **Requests** tab to see what goes through the API. Each row is one request:
+its time, the client (from its User-Agent), the endpoint, the model it asked for, which subscription and model
+answered it (after the default model from the API tab and the Codex fallback) and whether that tool's own traffic
+went through the proxy or direct, the status, how long it took and the tokens in and out. Click a row for the
+request body and what was sent back (for a streamed answer, the events as they went out). Bodies over 256 KiB are cut.
+
+Two checkboxes above the table change only how bodies look, and are remembered by the window:
+
+- **Format and colour JSON** (on by default) indents JSON and colours keys, strings, numbers and `true`/`false`/`null`;
+  each `data:` event of a streamed answer is formatted on its own. Off shows the bodies exactly as they came.
+- **Text with line breaks** (on by default) shows the text inside JSON strings, such as prompts and system
+  instructions, with real line breaks instead of `\n` escapes, indented under the line it starts on.
+
+A body cut at 256 KiB is formatted up to the cut.
+
+The log is kept in memory only, for the last 10 minutes and at most 100 requests, and is never written to disk;
+turning the switch off forgets it. It is off by default, because the bodies hold your prompts, code and answers.
+Headers are not kept, so the API key never appears in it. Requests for the docs and the tools' own calls back to
+the API for function calling are not listed.
+
 ## Security
 
 The API listens on `127.0.0.1` only, and every request needs the key, because any program or user on this computer
