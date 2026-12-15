@@ -305,7 +305,8 @@ These protect the user's configs and running sessions; keep them when changing c
 - Install anything only after the user confirms a dialog that names the command. In the server build the dialog is
   in the browser, and no open interface means no.
 - `~/.jetbrains/acp.json`: change only the agent entries marked `AI_DESKTOP_PROXY=1`; refuse a file that does not
-  parse and an agent of the same name without the mark.
+  parse and an agent of the same name without the mark. With the entries in it (and the API key) the file loses
+  group and other access, the one mode change the app makes to a file it does not own.
 - The local API accepts only local Host names on the desktop; extra names come only from the server build's
   environment, never from the UI.
 

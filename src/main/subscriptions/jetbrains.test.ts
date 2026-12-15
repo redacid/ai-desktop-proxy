@@ -21,8 +21,9 @@ describe('JetbrainsAgents', () => {
   it('adds both agents next to the user\'s settings and agents, and takes only its own out again', async () => {
     await fs.mkdir(join(dir, 'home', '.jetbrains'), { recursive: true })
     const own = { default_mcp_settings: { use_idea_mcp: true }, agent_servers: { Mine: { command: 'my-agent' } } }
-    await fs.writeFile(file(), JSON.stringify(own))
+    await fs.writeFile(file(), JSON.stringify(own), { mode: 0o664 })
     await agents.apply(target)
+    expect((await fs.stat(file())).mode & 0o777).toBe(0o600)
     const written = await read()
     expect(written.default_mcp_settings).toEqual(own.default_mcp_settings)
     expect(written.agent_servers.Mine).toEqual(own.agent_servers.Mine)

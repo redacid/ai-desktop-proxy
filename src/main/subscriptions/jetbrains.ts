@@ -79,8 +79,12 @@ export class JetbrainsAgents {
     }
     const next: Json = { ...config, agent_servers: servers }
     if (!Object.keys(servers).length && config.agent_servers === undefined) delete next.agent_servers
-    if (text !== null && JSON.stringify(next) === JSON.stringify(config)) return
-    await writeJsonAtomic(this.file, next)
+    if (text === null || JSON.stringify(next) !== JSON.stringify(config)) await writeJsonAtomic(this.file, next)
+    // Claude Agent's entry holds the API key: nobody else may read the file then.
+    if (target) {
+      const mode = (await fs.stat(this.file)).mode & 0o777
+      if (mode & 0o077) await fs.chmod(this.file, mode & 0o700)
+    }
   }
 }
 

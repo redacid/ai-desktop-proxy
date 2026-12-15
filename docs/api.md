@@ -169,7 +169,8 @@ For the agents, turn on **JetBrains agents** on the API tab. The IDE's own agent
   your global `CLAUDE.md`, skills and plugins are not loaded there.
 
 Pick them in AI Assistant's agent menu; the IDE downloads them with npx the first time. They need the app running
-with the API on. The key is in `acp.json` for Claude Agent, because it checks for one before it starts: turning the
+with the API on. The key is in `acp.json` for Claude Agent, because it checks for one before it starts (so the app makes the file
+readable by you only): turning the
 switch off takes both entries out again, and a new key or port is written into them at once. The app changes only
 the two entries it wrote and writes nothing over an `acp.json` it cannot parse or an agent of the same name it did
 not write. JetBrains' own Claude Agent refuses a Claude Free, Pro, Max or Team login, so this is the way to run
