@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.20 — 2026-12-15
+
+Changes since 0.2.19.
+
+- List models in the Anthropic shape for Anthropic clients (#23) (b7bf226)
+
 ## 0.2.19 — 2026-12-15
 
 Changes since 0.2.18.
