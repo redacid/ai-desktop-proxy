@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.21 — 2026-12-15
+
+Changes since 0.2.20.
+
+- Add an optional request log for the local API on a Requests tab (#24) (0db99a0)
+
 ## 0.2.20 — 2026-12-15
 
 Changes since 0.2.19.
