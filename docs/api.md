@@ -92,7 +92,8 @@ print(reply.choices[0].message.content)
 ### Swagger UI and OpenAPI
 
 While the API runs, the **Docs** row on the API tab opens `http://127.0.0.1:8879/docs` in your browser. It lists
-both endpoints with their request and response schemas; the `model` field shows the models you can use right now.
+the endpoints with their request and response schemas, grouped as OpenAI-compatible (models, chat completions) and
+coding agents (Anthropic messages, OpenAI responses); the `model` field shows the models you can use right now.
 Press **Authorize**, paste the API key, then **Try it out** on an endpoint to send a real request.
 
 `http://127.0.0.1:8879/openapi.json` is the same description as OpenAPI 3.1 JSON. Import it into Postman, Insomnia

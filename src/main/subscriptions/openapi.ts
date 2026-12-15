@@ -9,6 +9,14 @@ const SWAGGER_CSS_SRI = 'sha384-wxLW6kwyHktdDGr6Pv1zgm/VGJh99lfUbzSn6HNHBENZlCN7
 const SWAGGER_JS_SRI = 'sha384-wmyclcVGX/WhUkdkATwhaK1X1JtiNrr2EoYJ+diV3vj4v6OC5yCeSu+yW13SYJep'
 
 const error = { $ref: '#/components/responses/Error' }
+/** The errors of the agent formats, as they come before anything is streamed. */
+const agentErrors = {
+  400: error,
+  401: { ...error, description: 'Wrong key, or the subscription is not logged in' },
+  404: { ...error, description: 'Unknown model' },
+  429: { ...error, description: "The subscription's usage limit is reached" },
+  502: { ...error, description: 'The tool failed' }
+}
 
 /** The spec, with the models the API accepts right now as the `model` field's examples. */
 export function openApiSpec(baseUrl: string, version: string, models: string[]): object {
@@ -22,7 +30,10 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
         + '(Claude Code, Codex CLI, Gemini CLI) with the account it is logged in with. '
         + 'Function calling (`tools`) and images (`image_url` parts with base64 `data:` URLs) work with `claude` and `codex` models; '
         + 'audio and files are refused. '
-        + 'Sampling options such as `temperature` and `max_tokens` are accepted and ignored.',
+        + 'Sampling options such as `temperature` and `max_tokens` are accepted and ignored.\n\n'
+        + 'Coding agents get the formats they speak: `/messages` (Anthropic Messages, for Claude Code) and `/responses` '
+        + '(OpenAI Responses, for Codex). There the key may also go in `x-api-key`, and providers\' model names '
+        + '(`claude-…`, `gpt-…`) are accepted besides `claude/…` and `codex/…`.',
       license: { name: 'MIT', url: 'https://github.com/redacid/ai-desktop-proxy/blob/main/LICENSE' }
     },
     externalDocs: { description: 'User guide', url: 'https://redacid.github.io/ai-desktop-proxy/api/' },
@@ -32,6 +43,7 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
       '/models': {
         get: {
           operationId: 'listModels',
+          tags: ['OpenAI-compatible'],
           summary: 'Models of the installed, logged-in subscriptions',
           responses: {
             200: { description: 'Models', content: { 'application/json': { schema: { $ref: '#/components/schemas/ModelList' } } } },
@@ -42,6 +54,7 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
       '/chat/completions': {
         post: {
           operationId: 'createChatCompletion',
+          tags: ['OpenAI-compatible'],
           summary: 'Answer a conversation',
           description: 'With `stream: true` the answer comes as server-sent events (`chat.completion.chunk` objects, then `data: [DONE]`). '
             + 'Claude Code streams as it writes; Codex CLI and Gemini CLI send the whole answer at the end.\n\n'
@@ -75,14 +88,180 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
             504: { ...error, description: 'No answer within 10 minutes' }
           }
         }
+      },
+      '/messages': {
+        post: {
+          operationId: 'createMessage',
+          tags: ['Coding agents'],
+          summary: 'Answer a conversation in the Anthropic Messages format',
+          description: 'For Claude Code and agents built on it (JetBrains\' Claude Agent). The model is `claude/…` or a Claude model name '
+            + '(`claude-sonnet-4-6`). `tools` are the client\'s tools: a call comes back as a `tool_use` block with `stop_reason: "tool_use"`, '
+            + 'and the next request\'s `tool_result` blocks continue the same tool process. With `stream: true` the answer is Anthropic\'s '
+            + 'event stream (`message_start`, `content_block_*`, `message_delta`, `message_stop`). The provider\'s server tools '
+            + '(web search and the like), thinking and cache settings are ignored.',
+          security: [{ bearer: [] }, { apiKey: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/MessagesRequest' },
+                example: { model: 'claude-sonnet-4-6', max_tokens: 1024, system: 'Answer briefly.', messages: [{ role: 'user', content: 'Hello' }] }
+              }
+            }
+          },
+          responses: {
+            200: {
+              description: 'The answer',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/MessagesResponse' } },
+                'text/event-stream': { schema: { type: 'string', description: 'Anthropic events: `event: <type>` and `data: <JSON>`' } }
+              }
+            },
+            ...agentErrors
+          }
+        }
+      },
+      '/messages/count_tokens': {
+        post: {
+          operationId: 'countMessageTokens',
+          tags: ['Coding agents'],
+          summary: 'Estimate the input tokens of a Messages request',
+          description: 'A rough count (about four characters a token): the tools do not report one before answering.',
+          security: [{ bearer: [] }, { apiKey: [] }],
+          requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/MessagesRequest' } } } },
+          responses: {
+            200: { description: 'The estimate', content: { 'application/json': { schema: { type: 'object', required: ['input_tokens'], properties: { input_tokens: { type: 'integer' } } } } } },
+            401: error
+          }
+        }
+      },
+      '/responses': {
+        post: {
+          operationId: 'createResponse',
+          tags: ['Coding agents'],
+          summary: 'Answer a conversation in the OpenAI Responses format',
+          description: 'For Codex (also as the agent of JetBrains IDEs). The model is `codex/…`, `claude/…` or an OpenAI model name '
+            + '(`gpt-…`). The whole conversation goes in `input` each time (`store` is not supported). `function` and free-form `custom` tools, '
+            + 'also inside namespaces of an `additional_tools` input item, are the client\'s: a call comes back as a `function_call` or '
+            + '`custom_tool_call` output item, and the next request\'s `function_call_output` / `custom_tool_call_output` items continue '
+            + 'the same tool process. With `stream: true` the answer is the Responses event stream (`response.created` … `response.completed`). '
+            + 'Provider tools such as `web_search` are left out.',
+          security: [{ bearer: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/ResponsesRequest' },
+                example: { model: 'codex', instructions: 'Answer briefly.', input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Hello' }] }] }
+              }
+            }
+          },
+          responses: {
+            200: {
+              description: 'The answer',
+              content: {
+                'application/json': { schema: { $ref: '#/components/schemas/Response' } },
+                'text/event-stream': { schema: { type: 'string', description: 'Responses events: `event: <type>` and `data: <JSON>`' } }
+              }
+            },
+            ...agentErrors
+          }
+        }
       }
     },
     components: {
-      securitySchemes: { bearer: { type: 'http', scheme: 'bearer', description: 'The key from the API tab of AI Desktop Proxy' } },
+      securitySchemes: {
+        bearer: { type: 'http', scheme: 'bearer', description: 'The key from the API tab of AI Desktop Proxy' },
+        apiKey: { type: 'apiKey', in: 'header', name: 'x-api-key', description: 'The same key, as Anthropic clients send it' }
+      },
       responses: {
         Error: { description: 'Error', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } }
       },
       schemas: {
+        MessagesRequest: {
+          type: 'object',
+          required: ['model', 'messages'],
+          properties: {
+            model: { type: 'string', examples: ['claude-sonnet-4-6', 'claude/opus'] },
+            system: { oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'object', properties: { type: { const: 'text' }, text: { type: 'string' } } } }] },
+            messages: {
+              type: 'array',
+              items: {
+                type: 'object',
+                required: ['role', 'content'],
+                properties: {
+                  role: { type: 'string', enum: ['user', 'assistant'] },
+                  content: {
+                    oneOf: [{ type: 'string' }, {
+                      type: 'array',
+                      description: 'Blocks: `text`, `image` (base64 source), `tool_use`, `tool_result`; others are skipped',
+                      items: { type: 'object', required: ['type'], properties: { type: { type: 'string', enum: ['text', 'image', 'tool_use', 'tool_result'] } } }
+                    }]
+                  }
+                }
+              }
+            },
+            tools: {
+              type: 'array',
+              items: { type: 'object', required: ['name'], properties: { name: { type: 'string' }, description: { type: 'string' }, input_schema: { type: 'object' } } }
+            },
+            tool_choice: { type: 'object', description: '`{"type": "none"}` offers no tools; other choices are left to the model' },
+            stream: { type: 'boolean', default: false },
+            max_tokens: { type: 'integer', description: 'Accepted and ignored' }
+          }
+        },
+        MessagesResponse: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            type: { const: 'message' },
+            role: { const: 'assistant' },
+            model: { type: 'string' },
+            content: {
+              type: 'array',
+              items: { type: 'object', properties: { type: { type: 'string', enum: ['text', 'tool_use'] }, text: { type: 'string' }, id: { type: 'string' }, name: { type: 'string' }, input: { type: 'object' } } }
+            },
+            stop_reason: { type: 'string', enum: ['end_turn', 'max_tokens', 'tool_use'] },
+            usage: { type: 'object', properties: { input_tokens: { type: 'integer' }, output_tokens: { type: 'integer' } } }
+          }
+        },
+        ResponsesRequest: {
+          type: 'object',
+          required: ['model', 'input'],
+          properties: {
+            model: { type: 'string', examples: ['codex', 'gpt-5.5', 'claude/sonnet'] },
+            instructions: { type: 'string' },
+            input: {
+              oneOf: [{ type: 'string' }, {
+                type: 'array',
+                description: 'Items: `message`, `function_call`, `function_call_output`, `custom_tool_call`, `custom_tool_call_output`, '
+                  + '`additional_tools`; reasoning and other provider items are skipped',
+                items: { type: 'object', properties: { type: { type: 'string' }, role: { type: 'string' } } }
+              }]
+            },
+            tools: {
+              type: 'array',
+              description: '`function`, `custom` (free-form, e.g. apply_patch) and `namespace` tools; provider tools are left out',
+              items: { type: 'object', required: ['type'], properties: { type: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' }, parameters: { type: 'object' } } }
+            },
+            tool_choice: { description: '`"none"` offers no tools; other choices are left to the model' },
+            stream: { type: 'boolean', default: false }
+          }
+        },
+        Response: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            object: { const: 'response' },
+            status: { type: 'string', enum: ['completed', 'incomplete', 'failed'] },
+            model: { type: 'string' },
+            output: {
+              type: 'array',
+              items: { type: 'object', properties: { type: { type: 'string', enum: ['message', 'function_call', 'custom_tool_call'] }, call_id: { type: 'string' }, name: { type: 'string' }, namespace: { type: 'string' } } }
+            },
+            usage: { type: 'object', properties: { input_tokens: { type: 'integer' }, output_tokens: { type: 'integer' }, total_tokens: { type: 'integer' } } }
+          }
+        },
         Model: {
           type: 'object',
           required: ['id', 'object', 'created', 'owned_by'],
