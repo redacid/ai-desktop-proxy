@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ApiRequestEntry } from '@shared/ipc'
+import type { ApiRequestEntry, ApiState } from '@shared/ipc'
 import { bodyTokens } from './jsonview'
 
 const int = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
@@ -68,10 +68,32 @@ function Row({ e, view }: { e: ApiRequestEntry; view: View }): React.JSX.Element
   )
 }
 
-/** The API's request log (requestlog.ts): a switch, and the latest requests while it is on. */
-export function RequestLog({ on, locked, onToggle }: { on: boolean; locked: boolean; onToggle: (on: boolean) => void }): React.JSX.Element {
+/** The Requests tab: the API's request log (requestlog.ts), its switch, and the latest requests while it is on. */
+export function RequestLog({ disabled }: { disabled: boolean }): React.JSX.Element {
+  const [api, setApi] = useState<ApiState | null>(null)
+  const [saving, setSaving] = useState(false)
   const [entries, setEntries] = useState<ApiRequestEntry[]>([])
   const [error, setError] = useState<string | null>(null)
+  const on = api?.logRequests ?? false
+
+  useEffect(() => {
+    const off = window.api.onApi(setApi)
+    void window.api.getApi().then(setApi).catch((e) => setError(String(e)))
+    return off
+  }, [])
+
+  async function toggle(next: boolean): Promise<void> {
+    if (!api) return
+    setSaving(true)
+    setError(null)
+    try {
+      const { enabled, port, sources, tuning, jetbrains } = api
+      const result = await window.api.saveApi({ enabled, port, sources, tuning, jetbrains, logRequests: next })
+      setApi(result.state)
+      if (result.error) setError(result.error)
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setSaving(false) }
+  }
   const [view, setView] = useState<View>(loadView)
   const changeView = (patch: Partial<View>): void => {
     const next = { ...view, ...patch }
@@ -97,7 +119,7 @@ export function RequestLog({ on, locked, onToggle }: { on: boolean; locked: bool
         <span className={`dot ${on ? 'ok' : 'unknown'}`} />
         <h2>Request log</h2>
         <label className="switch" title={on ? 'Stop logging and forget the requests' : 'Log requests'}>
-          <input type="checkbox" checked={on} disabled={locked} onChange={(e) => onToggle(e.target.checked)} />
+          <input type="checkbox" checked={on} disabled={!api || disabled || saving} onChange={(e) => void toggle(e.target.checked)} />
           <span />
         </label>
       </header>
@@ -106,6 +128,7 @@ export function RequestLog({ on, locked, onToggle }: { on: boolean; locked: bool
         direct), and what went back. Kept in memory only, for the last 10 minutes and at most 100 requests; turning it off
         forgets them. Bodies hold your prompts and code.
       </p>
+      {api && !api.enabled && <p className="detail">The local API is off (API tab), so there are no requests to show.</p>}
       {error && <p className="error-inline">{error}</p>}
       {on && (
         <div className="log-view">

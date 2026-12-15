@@ -324,3 +324,4 @@ dialog.confirm .actions { display: flex; gap: 8px; justify-content: flex-end; ma
 .json .j-num { color: var(--degraded); }
 .json .j-lit { color: var(--down); }
 .json .j-punct, .json .j-plain { color: var(--muted); }
+.request-log .msg-body { max-height: 60vh; }
