@@ -90,10 +90,16 @@ describe('Anthropic messages', () => {
     expect(server!.bridge.size).toBe(0)
   })
 
-  it('gives an Anthropic client no model listing, so it keeps its own names', async () => {
+  it('lists the models in the Anthropic Models API shape for an Anthropic client', async () => {
     const url = await start(async () => done(''))
-    const res = await fetch(`${url}/models`, { headers: { authorization: `Bearer ${KEY}`, 'anthropic-version': '2023-06-01' } })
-    expect(res.status).toBe(404)
+    const res = await fetch(`${url}/models`, { headers: { 'x-api-key': KEY, 'anthropic-version': '2023-06-01' } })
+    expect(res.status).toBe(200)
+    const list = await res.json() as { data: { type: string; id: string }[]; has_more: boolean; first_id: string; last_id: string }
+    expect(list.has_more).toBe(false)
+    expect(list.data.length).toBeGreaterThan(0)
+    expect(list.data.every((m) => m.type === 'model')).toBe(true)
+    expect(list.first_id).toBe(list.data[0].id)
+    expect(list.last_id).toBe(list.data.at(-1)!.id)
   })
 })
 

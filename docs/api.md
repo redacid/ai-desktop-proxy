@@ -84,7 +84,7 @@ print(reply.choices[0].message.content)
 
 | Endpoint | What |
 |---|---|
-| `GET /v1/models` | Models of the installed, logged-in subscriptions |
+| `GET /v1/models` | Models of the installed, logged-in subscriptions (in the Anthropic Models API shape when the request has an `anthropic-version` header) |
 | `POST /v1/chat/completions` | An answer, at once or streamed (`"stream": true`), with function calling and images for Claude and Codex |
 | `GET /docs` | Swagger UI: browse the API and try requests from the browser |
 | `GET /openapi.json` | The OpenAPI 3.1 description, for code generators and API clients |
@@ -158,9 +158,10 @@ provider, with the base URL `http://127.0.0.1:8879/v1` and the API key.
 
 For the agents, turn on **JetBrains agents** on the API tab. The IDE's own agents with "API Key" sign-in stay in
 "Preparing" with a local provider and never send a request, so the app adds two agents of its own to
-`~/.jetbrains/acp.json`, the IDE's file for custom agents. If **JetBrains AIR** is installed (its folder
-`~/.config/JetBrains/Air` exists), the same two agents also go into AIR's own file,
-`~/.config/JetBrains/Air/acp.json`; install AIR after turning the switch on, then turn it off and on once:
+`~/.jetbrains/acp.json`, the IDE's file for custom agents. AIR inside the IDEs (2026.3 and later) reads the same
+file. If the standalone **JetBrains AIR** app is installed (its folder `~/.config/JetBrains/Air` exists), the same two
+agents also go into its own file, `~/.config/JetBrains/Air/acp.json`; install it after turning the switch on, then
+turn the switch off and on once:
 
 - **Codex (AI Desktop Proxy)** runs `npx --yes @agentclientprotocol/codex-acp` with a Codex configuration the app
   keeps in `~/.config/ai-desktop-proxy/jetbrains/codex`: this API as its only provider, the key, and the default
@@ -178,6 +179,11 @@ switch off takes both entries out again, and a new key or port is written into t
 the two entries it wrote and writes nothing over an `acp.json` it cannot parse or an agent of the same name it did
 not write. JetBrains' own Claude Agent refuses a Claude Free, Pro, Max or Team login, so this is the way to run
 Claude Agent on such a subscription.
+
+**AIR's own agents through the API.** AIR can also run its built-in agents with an Anthropic API key: in
+**Settings | AI | Air | Accounts**, add an **Anthropic API Key** account with the key from the API tab and, under
+**Advanced Options**, the **Base URL** `http://127.0.0.1:8879/v1`. **Test Connection** reads the model list, and
+the account then appears in the agent's account menu.
 
 **Claude Code** on its own:
 
