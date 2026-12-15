@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.18 — 2026-12-15
+
+Changes since 0.2.17.
+
+- Replace Codex models the login does not offer with the default (#21) (e145b36)
+
 ## 0.2.17 — 2026-12-15
 
 Changes since 0.2.16.
