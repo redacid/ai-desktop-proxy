@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.16 — 2026-12-15
+
+Changes since 0.2.15.
+
+- Serve Anthropic Messages and OpenAI Responses for coding agents (#19) (a9f4216)
+
 ## 0.2.15 — 2026-12-12
 
 Changes since 0.2.14.
