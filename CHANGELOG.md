@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.19 — 2026-12-15
+
+Changes since 0.2.18.
+
+- Add the JetBrains agents to JetBrains AIR as well (#22) (6788a37)
+
 ## 0.2.18 — 2026-12-15
 
 Changes since 0.2.17.
