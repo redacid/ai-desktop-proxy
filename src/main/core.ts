@@ -424,9 +424,9 @@ export class Core extends EventEmitter {
     if (invalid) return { ok: false, error: invalid, state: await this.subscriptionApi.state() }
     if (input.jetbrains && !this.store.settings.api.jetbrains) {
       const ok = await this.ui.confirm('Add the JetBrains agents?',
-        `Adds two agents to ~/.jetbrains/acp.json. The first time you pick one, the IDE runs:\n`
+        `Adds two agents to ~/.jetbrains/acp.json (AI Assistant) and, when JetBrains AIR is installed, to ~/.config/JetBrains/Air/acp.json. The first time you pick one, the IDE runs:\n`
         + Object.values(ACP_PACKAGES).map((p) => `npx --yes ${p}`).join('\n')
-        + '\n\nClaude Agent gets the API key in that file; remove the agents here to take it out again.', 'Add agents')
+        + '\n\nClaude Agent gets the API key in those files; remove the agents here to take it out again.', 'Add agents')
       if (!ok) return { ok: true, state: await this.subscriptionApi.state() }
     }
     await this.subscriptionApi.save(input)

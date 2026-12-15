@@ -297,7 +297,7 @@ export interface ApiSettings {
   port: number
   sources: Record<SubscriptionId, LoginSource>
   tuning: Record<SubscriptionId, ModelTuning>
-  /** Desktop only: agents for JetBrains AI Assistant in ~/.jetbrains/acp.json that answer through this API. */
+  /** Desktop only: agents for JetBrains AI Assistant (~/.jetbrains/acp.json) and AIR that answer through this API. */
   jetbrains: boolean
 }
 

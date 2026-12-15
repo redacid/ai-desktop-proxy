@@ -252,13 +252,13 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
         </header>
         <p className="detail">
           Adds <b>Codex (AI Desktop Proxy)</b> and <b>Claude Agent (AI Desktop Proxy)</b> to the agents of JetBrains AI Assistant
-          (IntelliJ IDEA, GoLand, PyCharm…). They answer through this API with your subscriptions; no JetBrains AI plan or
+          (IntelliJ IDEA, GoLand, PyCharm…) and of JetBrains AIR, when it is installed. They answer through this API with your subscriptions; no JetBrains AI plan or
           API key sign-in in the IDE is needed.
         </p>
-        <p className="health">{!state.jetbrains ? 'off' : !state.enabled ? 'waiting for the API to start' : state.jetbrainsError ? 'not written' : 'in ~/.jetbrains/acp.json'}</p>
+        <p className="health">{!state.jetbrains ? 'off' : !state.enabled ? 'waiting for the API to start' : state.jetbrainsError ? 'not written' : 'added'}</p>
         {state.jetbrainsError && <p className="error-inline">{state.jetbrainsError}</p>}
         <p className="detail small">
-          The IDE downloads the agents with npx the first time you pick one. Codex uses the default model set for Codex below.
+          The IDE downloads the agents with npx the first time you pick one. Installed AIR after turning this on? Turn it off and on again. Codex uses the default model set for Codex below.
         </p>
       </section>
     )}

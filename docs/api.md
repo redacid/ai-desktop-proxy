@@ -135,7 +135,7 @@ within 10 minutes, the app stops that process; a later request then starts a new
 Functions run in the program that sent them, never on this computer by the tool. Gemini models answer requests with
 `tools` with an error for now.
 
-### Coding agents (Claude Code, Codex, JetBrains AI Assistant)
+### Coding agents (Claude Code, Codex, JetBrains AI Assistant and AIR)
 
 Coding agents do not use chat completions. The API also speaks the two formats they use, so an agent can run on
 your subscriptions with its own tools (shell, file edits, patches):
@@ -158,7 +158,9 @@ provider, with the base URL `http://127.0.0.1:8879/v1` and the API key.
 
 For the agents, turn on **JetBrains agents** on the API tab. The IDE's own agents with "API Key" sign-in stay in
 "Preparing" with a local provider and never send a request, so the app adds two agents of its own to
-`~/.jetbrains/acp.json`, the IDE's file for custom agents:
+`~/.jetbrains/acp.json`, the IDE's file for custom agents. If **JetBrains AIR** is installed (its folder
+`~/.config/JetBrains/Air` exists), the same two agents also go into AIR's own file,
+`~/.config/JetBrains/Air/acp.json`; install AIR after turning the switch on, then turn it off and on once:
 
 - **Codex (AI Desktop Proxy)** runs `npx --yes @agentclientprotocol/codex-acp` with a Codex configuration the app
   keeps in `~/.config/ai-desktop-proxy/jetbrains/codex`: this API as its only provider, the key, and the default
@@ -169,8 +171,8 @@ For the agents, turn on **JetBrains agents** on the API tab. The IDE's own agent
   so your `~/.claude` (and its login) does not get in the way. Its sessions and settings stay in that folder;
   your global `CLAUDE.md`, skills and plugins are not loaded there.
 
-Pick them in AI Assistant's agent menu; the IDE downloads them with npx the first time. They need the app running
-with the API on. The key is in `acp.json` for Claude Agent, because it checks for one before it starts (so the app makes the file
+Pick them in AI Assistant's or AIR's agent menu; the IDE downloads them with npx the first time. They need the app running
+with the API on. The key is in each `acp.json` for Claude Agent, because it checks for one before it starts (so the app makes the files
 readable by you only): turning the
 switch off takes both entries out again, and a new key or port is written into them at once. The app changes only
 the two entries it wrote and writes nothing over an `acp.json` it cannot parse or an agent of the same name it did

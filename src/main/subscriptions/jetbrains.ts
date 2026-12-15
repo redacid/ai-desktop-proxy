@@ -1,10 +1,11 @@
 import { promises as fs } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { writeJsonAtomic, writeTextAtomic } from '../fsutil'
 
 /**
- * Agents for JetBrains AI Assistant that answer through the local API. The IDE starts ACP agents listed in
- * ~/.jetbrains/acp.json with their own environment; the IDE's own "API Key" sign-in never reaches a local
+ * Agents for JetBrains AI Assistant and JetBrains AIR that answer through the local API. AI Assistant starts ACP
+ * agents listed in ~/.jetbrains/acp.json, AIR those in ~/.config/JetBrains/Air/acp.json (same format), each with
+ * their own environment; the IDE's own "API Key" sign-in never reaches a local
  * provider, so these entries point the agents at the API directly. Codex reads its provider (with the key)
  * from a CODEX_HOME the app keeps; Claude Agent checks for a key in its environment before it starts, so its
  * key is in the entry itself.
@@ -37,54 +38,79 @@ export class JetbrainsAgents {
   /** `root` is the app's own folder for the agents (their CODEX_HOME and CLAUDE_CONFIG_DIR). */
   constructor(private readonly o: { home: string; root: string }) {}
 
+  /** AI Assistant's agent list (in every IDE). */
   get file(): string {
     return join(this.o.home, '.jetbrains', 'acp.json')
   }
 
-  /** Writes the agents for `target`, or removes the app's entries when it is null. */
-  async apply(target: JetbrainsTarget | null): Promise<void> {
-    let config: Json = {}
-    let text: string | null = null
-    try {
-      text = await fs.readFile(this.file, 'utf8')
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
-    }
-    if (text !== null && text.trim()) {
-      let parsed: unknown
-      try { parsed = JSON.parse(text) } catch { throw new Error(`${this.file} is not valid JSON; fix it, then try again`) }
-      if (!isObject(parsed)) throw new Error(`${this.file} does not hold a JSON object`)
-      config = parsed
-    }
-    if (config.agent_servers !== undefined && !isObject(config.agent_servers)) throw new Error(`agent_servers in ${this.file} is not an object`)
-    const servers: Json = { ...(config.agent_servers as Json | undefined) }
-    const ours = (name: string): boolean => isObject(servers[name]) && isObject((servers[name] as Json).env) && ((servers[name] as Json).env as Json)[MARK] === '1'
+  /** JetBrains AIR's agent list, used only while AIR's config folder exists (AIR is installed). */
+  get airFile(): string {
+    return join(this.o.home, '.config', 'JetBrains', 'Air', 'acp.json')
+  }
 
-    for (const name of Object.values(ACP_NAMES)) {
-      if (servers[name] !== undefined && !ours(name)) throw new Error(`${this.file} already has an agent named "${name}" that this app did not write`)
-    }
+  /**
+   * Writes the agents for `target` into AI Assistant's list and, when AIR is installed, AIR's; or removes the
+   * app's entries from both when it is null. A file that fails does not stop the other; the errors are thrown
+   * together afterwards.
+   */
+  async apply(target: JetbrainsTarget | null): Promise<void> {
+    let servers: Json = {}
     if (target) {
       const codexHome = join(this.o.root, 'codex')
       const claudeDir = join(this.o.root, 'claude')
       await fs.mkdir(claudeDir, { recursive: true, mode: 0o700 })
       await writeTextAtomic(join(codexHome, 'config.toml'), codexConfig(target))
-      servers[ACP_NAMES.codex] = { command: 'npx', args: ['--yes', ACP_PACKAGES.codex], env: { CODEX_HOME: codexHome, [MARK]: '1' } }
-      servers[ACP_NAMES.claude] = {
-        command: 'npx', args: ['--yes', ACP_PACKAGES.claude],
-        env: { CLAUDE_CONFIG_DIR: claudeDir, ANTHROPIC_BASE_URL: target.base, ANTHROPIC_AUTH_TOKEN: target.key, ANTHROPIC_API_KEY: '', [MARK]: '1' }
+      servers = {
+        [ACP_NAMES.codex]: { command: 'npx', args: ['--yes', ACP_PACKAGES.codex], env: { CODEX_HOME: codexHome, [MARK]: '1' } },
+        [ACP_NAMES.claude]: {
+          command: 'npx', args: ['--yes', ACP_PACKAGES.claude],
+          env: { CLAUDE_CONFIG_DIR: claudeDir, ANTHROPIC_BASE_URL: target.base, ANTHROPIC_AUTH_TOKEN: target.key, ANTHROPIC_API_KEY: '', [MARK]: '1' }
+        }
       }
-    } else {
-      if (text === null) return
-      for (const name of Object.values(ACP_NAMES)) delete servers[name]
     }
-    const next: Json = { ...config, agent_servers: servers }
-    if (!Object.keys(servers).length && config.agent_servers === undefined) delete next.agent_servers
-    if (text === null || JSON.stringify(next) !== JSON.stringify(config)) await writeJsonAtomic(this.file, next)
-    // Claude Agent's entry holds the API key: nobody else may read the file then.
-    if (target) {
-      const mode = (await fs.stat(this.file)).mode & 0o777
-      if (mode & 0o077) await fs.chmod(this.file, mode & 0o700)
+    const errors: string[] = []
+    const air = await fs.stat(dirname(this.airFile)).then((s) => s.isDirectory(), () => false)
+    for (const file of air ? [this.file, this.airFile] : [this.file]) {
+      try { await applyTo(file, target ? servers : null) } catch (err) { errors.push((err as Error).message) }
     }
+    if (errors.length) throw new Error(errors.join('; '))
+  }
+}
+
+/** Puts `entries` into the agent list in `file` next to everything else there, or takes the app's out (null). */
+async function applyTo(file: string, entries: Json | null): Promise<void> {
+  let config: Json = {}
+  let text: string | null = null
+  try {
+    text = await fs.readFile(file, 'utf8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+  }
+  if (text !== null && text.trim()) {
+    let parsed: unknown
+    try { parsed = JSON.parse(text) } catch { throw new Error(`${file} is not valid JSON; fix it, then try again`) }
+    if (!isObject(parsed)) throw new Error(`${file} does not hold a JSON object`)
+    config = parsed
+  }
+  if (config.agent_servers !== undefined && !isObject(config.agent_servers)) throw new Error(`agent_servers in ${file} is not an object`)
+  const servers: Json = { ...(config.agent_servers as Json | undefined) }
+  const ours = (name: string): boolean => isObject(servers[name]) && isObject((servers[name] as Json).env) && ((servers[name] as Json).env as Json)[MARK] === '1'
+
+  for (const name of Object.values(ACP_NAMES)) {
+    if (servers[name] !== undefined && !ours(name)) throw new Error(`${file} already has an agent named "${name}" that this app did not write`)
+  }
+  if (entries) Object.assign(servers, entries)
+  else {
+    if (text === null) return
+    for (const name of Object.values(ACP_NAMES)) delete servers[name]
+  }
+  const next: Json = { ...config, agent_servers: servers }
+  if (!Object.keys(servers).length && config.agent_servers === undefined) delete next.agent_servers
+  if (text === null || JSON.stringify(next) !== JSON.stringify(config)) await writeJsonAtomic(file, next)
+  // Claude Agent's entry holds the API key: nobody else may read the file then.
+  if (entries) {
+    const mode = (await fs.stat(file)).mode & 0o777
+    if (mode & 0o077) await fs.chmod(file, mode & 0o700)
   }
 }
 
