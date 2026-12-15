@@ -299,6 +299,43 @@ export interface ApiSettings {
   tuning: Record<SubscriptionId, ModelTuning>
   /** Desktop only: agents for JetBrains AI Assistant (~/.jetbrains/acp.json) and AIR that answer through this API. */
   jetbrains: boolean
+  /** Keep the latest requests in memory and show them on the API tab (requestlog.ts). */
+  logRequests: boolean
+}
+
+/** One request to the API in the request log. Bodies are cut to 64 KiB; the *Chars fields give the full size. */
+export interface ApiRequestEntry {
+  id: string
+  /** ISO time the request came in. */
+  at: string
+  method: string
+  path: string
+  /** The caller's User-Agent. */
+  client: string | null
+  /** As the request named it. */
+  model: string | null
+  subscription: SubscriptionId | null
+  /** The model the tool ran with (after the API tab's default and the Codex fallback); null when no tool ran. */
+  ranModel: string | null
+  /** Whether the tool's own requests went through mitmproxy or straight to the provider. */
+  via: 'proxy' | 'direct' | null
+  stream: boolean
+  /** Functions the caller offered. */
+  tools: number
+  /** The answer came from a function-calling session already running (function results sent back). */
+  resumed: boolean
+  /** null while it is being answered. */
+  status: number | null
+  ms: number | null
+  finish: string | null
+  /** Names of the functions the answer called. */
+  toolCalls: string[]
+  inputTokens: number | null
+  outputTokens: number | null
+  request: string
+  requestChars: number
+  response: string
+  responseChars: number
 }
 
 export interface ApiState extends ApiSettings {
@@ -345,6 +382,7 @@ export const IPC = {
   saveApi: 'api:save',
   apiAction: 'api:action',
   apiChanged: 'api:changed',
+  apiRequests: 'api:requests',
   /** Server build only (web interface): a confirmation the main process waits for, and its answer. */
   confirmRequest: 'confirm:request',
   confirmAnswer: 'confirm:answer'
@@ -396,6 +434,8 @@ export interface Api {
   saveApi(settings: ApiSettings): Promise<{ ok: boolean; error?: string; state: ApiState }>
   apiAction(action: ApiAction): Promise<{ ok: boolean; error?: string; state: ApiState }>
   onApi(listener: (state: ApiState) => void): () => void
+  /** The request log, newest first; empty while it is off. */
+  apiRequests(): Promise<ApiRequestEntry[]>
 }
 
 export interface UpdatePreferences { autoCheck: boolean; autoDownload: boolean }

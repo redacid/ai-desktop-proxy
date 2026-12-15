@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { RequestLog } from './RequestLog'
 import { EFFORTS, VERBOSITY, type ApiAction, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionInfo } from '@shared/ipc'
 
 const SOURCE_LABEL: Record<LoginSource, string> = {
@@ -163,8 +164,8 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
     setBusy(true)
     setError(null)
     try {
-      const { enabled, sources, tuning, jetbrains } = state
-      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, ...patch })
+      const { enabled, sources, tuning, jetbrains, logRequests } = state
+      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, logRequests, ...patch })
       setState(result.state)
       setPort(String(result.state.port))
       if (result.error) setError(result.error)
@@ -269,5 +270,6 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
         onTuning={(t) => void save({ tuning: { ...state.tuning, [sub.id]: t } })}
         act={act} />
     ))}
+    <RequestLog on={state.logRequests} locked={locked} onToggle={(on) => void save({ logRequests: on })} />
   </>
 }

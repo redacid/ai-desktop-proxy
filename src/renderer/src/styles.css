@@ -139,6 +139,7 @@ code { font: 12px ui-monospace, monospace; }
 .recent tr.req:hover, .recent tr.req.open { background: var(--bg); }
 .recent .caret { color: var(--muted); display: inline-block; width: 10px; }
 .recent .saved-cell { color: var(--ok); }
+.recent .status-bad { color: var(--down); }
 .recent .transforms { color: var(--muted); word-break: break-word; }
 .recent tr.req-expanded > td { background: var(--bg); padding: 10px; }
 .req-detail { display: grid; gap: 14px; }

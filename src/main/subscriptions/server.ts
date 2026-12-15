@@ -1,11 +1,12 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import type { SubscriptionId } from '@shared/ipc'
+import type { ApiRequestEntry, SubscriptionId } from '@shared/ipc'
 import { CliError, MODEL_NAME, SUBSCRIPTION_IDS, type Answer, type ChatImage, type ChatTurn } from './cli'
 import { ToolBridge, callerFolder, type ClientTool, type ToolResult } from './bridge'
 import { anthropicWriter, countTokens, readAnthropic } from './anthropic'
 import { openApiSpec, swaggerPage } from './openapi'
+import { clip, RequestLog } from './requestlog'
 import { readResponses, responsesWriter } from './responses'
 import { FUNCTION_NAME, readImage, sendJson, startStream, type Part, type Writer } from './wire'
 
@@ -184,6 +185,27 @@ function statusOf(err: unknown): { status: number; type: string; code: string | 
   return { status: 502, type: 'server_error', code: null }
 }
 
+/** The log entry of each logged request, by its response. */
+const logged = new WeakMap<ServerResponse, ApiRequestEntry>()
+
+/** Keeps what goes back to the caller in the request's log entry, and its status and time when it ends. */
+function captureResponse(res: ServerResponse, entry: ApiRequestEntry, started: number): void {
+  const keep = (chunk: unknown): void => {
+    if (chunk === undefined || chunk === null || typeof chunk === 'function') return
+    const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : chunk instanceof Uint8Array ? Buffer.from(chunk).toString('utf8') : String(chunk)
+    entry.responseChars += text.length
+    entry.response = clip(entry.response, text)
+  }
+  const write = res.write.bind(res) as (...args: unknown[]) => boolean
+  const end = res.end.bind(res) as (...args: unknown[]) => ServerResponse
+  res.write = ((...args: unknown[]) => { keep(args[0]); return write(...args) }) as typeof res.write
+  res.end = ((...args: unknown[]) => { keep(args[0]); return end(...args) }) as typeof res.end
+  res.on('close', () => {
+    entry.status = res.statusCode
+    entry.ms = Date.now() - started
+  })
+}
+
 async function readBody(req: IncomingMessage): Promise<string> {
   let size = 0
   const chunks: Buffer[] = []
@@ -200,6 +222,8 @@ export class ApiServer extends EventEmitter {
   /** Function calling through the tools' MCP support (bridge.ts). */
   readonly bridge: ToolBridge
   private waiting: (() => void)[] = []
+  /** Latest requests for the API tab, while turned on. */
+  readonly log = new RequestLog()
   active = 0
   served = 0
   lastError: string | null = null
@@ -257,6 +281,18 @@ export class ApiServer extends EventEmitter {
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const path = (req.url ?? '/').split('?')[0].replace(/\/+$/, '')
+    // The API's own requests only: not the docs, and not the bridge's MCP calls from the tools.
+    const entry = path.startsWith('/v1/') && path !== '/v1/openapi.json'
+      ? this.log.begin(req.method ?? 'GET', path, typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null)
+      : null
+    if (entry) {
+      logged.set(res, entry)
+      captureResponse(res, entry, Date.now())
+    }
+    return this.log.run(entry, () => this.route(req, res, path))
+  }
+
+  private async route(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     // A web page can point its own host name at 127.0.0.1 (DNS rebinding) and then read answers as same-origin;
     // only requests addressed to this computer by name or address are served.
     const extra = this.deps.allowedHosts ?? []
@@ -297,7 +333,7 @@ export class ApiServer extends EventEmitter {
       if (req.method === 'POST' && path === '/v1/chat/completions') return await this.chat(req, res)
       if (req.method === 'POST' && path === '/v1/messages') return await this.messages(req, res)
       if (req.method === 'POST' && path === '/v1/messages/count_tokens') {
-        return sendJson(res, 200, { input_tokens: countTokens(JSON.parse(await readBody(req)) as object) })
+        return sendJson(res, 200, { input_tokens: countTokens(JSON.parse(await this.read(req, res)) as object) })
       }
       if (req.method === 'POST' && path === '/v1/responses') return await this.responses(req, res)
       apiError(res, 404, `No route for ${req.method} ${path}`, 'invalid_request_error', 'not_found')
@@ -341,8 +377,13 @@ export class ApiServer extends EventEmitter {
 
   private async body<T>(req: IncomingMessage, res: ServerResponse): Promise<T | null> {
     try {
-      const body = JSON.parse(await readBody(req)) as unknown
-      if (body && typeof body === 'object' && !Array.isArray(body)) return body as T
+      const body = JSON.parse(await this.read(req, res)) as unknown
+      if (body && typeof body === 'object' && !Array.isArray(body)) {
+        const entry = logged.get(res)
+        const { model, stream } = body as { model?: unknown; stream?: unknown }
+        if (entry) Object.assign(entry, { model: typeof model === 'string' ? model : null, stream: stream === true })
+        return body as T
+      }
       apiError(res, 400, 'body must be a JSON object')
     } catch (err) {
       apiError(res, 400, err instanceof SyntaxError ? 'body is not valid JSON' : (err as Error).message)
@@ -350,8 +391,18 @@ export class ApiServer extends EventEmitter {
     return null
   }
 
+  /** The request body, kept in the log entry too. */
+  private async read(req: IncomingMessage, res: ServerResponse): Promise<string> {
+    const text = await readBody(req)
+    const entry = logged.get(res)
+    if (entry) Object.assign(entry, { request: clip('', text), requestChars: text.length })
+    return text
+  }
+
   private target(model: unknown, res: ServerResponse): { id: SubscriptionId; model: string } | null {
     const target = typeof model === 'string' ? parseModel(model) : null
+    const entry = logged.get(res)
+    if (entry && target) entry.subscription = target.id
     if (!target) apiError(res, 404, `Unknown model ${String(model)}: use one from GET /v1/models, e.g. claude/sonnet`, 'invalid_request_error', 'model_not_found')
     return target
   }
@@ -364,6 +415,8 @@ export class ApiServer extends EventEmitter {
     if (tools.length && !FUNCTION_CALLING.includes(target.id)) {
       return writer.fail(400, 'invalid_request_error', 'tools_not_supported', `tools (function calling) are not supported with ${target.id}: use claude or codex`)
     }
+    const entry = logged.get(res)
+    if (entry) entry.tools = tools.length
     const controller = new AbortController()
     // The caller went away: stop the tool instead of letting it answer nobody.
     res.on('close', () => { if (!res.writableFinished) controller.abort() })
@@ -372,13 +425,19 @@ export class ApiServer extends EventEmitter {
     try {
       const onDelta = (text: string): void => writer.delta(text)
       // With functions: carry on the session waiting for these results, or start one for this conversation.
+      const resumed = tools.length ? await this.bridge.resume(trailingResults(messages), onDelta, controller.signal) : null
+      if (entry && resumed) entry.resumed = true
       const answer = !tools.length
         ? await this.deps.answer(target.id, target.model, messages, onDelta, controller.signal)
-        : (await this.bridge.resume(trailingResults(messages), onDelta, controller.signal))
+        : resumed
           ?? await this.bridge.start(tools, (mcpUrl, delta, signal) => this.deps.answer(target.id, target.model, messages, delta, signal, mcpUrl),
             onDelta, controller.signal, callerFolder(messages))
       this.served++
       this.lastError = null
+      if (entry) {
+        Object.assign(entry, { finish: answer.finish, inputTokens: answer.usage.inputTokens, outputTokens: answer.usage.outputTokens,
+          toolCalls: (answer.toolCalls ?? []).map((c) => c.name) })
+      }
       writer.done(answer)
     } catch (err) {
       if (controller.signal.aborted) return

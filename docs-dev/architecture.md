@@ -121,6 +121,7 @@ port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is invo
 | `subscriptions/responses.ts` | OpenAI Responses format (`/v1/responses`): input items to `ChatTurn`s; function, free-form (`custom`, as a one-argument `input` function) and namespaced tools (`additional_tools` items; non-default namespaces offered as `<ns>__<name>`, called back with `namespace`); answer as a response or its event stream |
 | `subscriptions/wire.ts` | `Writer` (how a format writes text, the end and errors), JSON and SSE helpers, shared image and name checks |
 | `subscriptions/bridge.ts` | `ToolBridge`: function calling (`tools`) through an MCP server per tool process at `/mcp/<token>`; holds the model's calls until the caller sends their results, stops idle sessions; moves paths in the tool's own temporary folder to the caller's working folder (`callerFolder`) |
+| `subscriptions/requestlog.ts` | `RequestLog`: the API tab's request log, in memory only (last 10 minutes, at most 100, bodies cut at 64 KiB), off by default (`api.logRequests`); `noteRoute` records the model a request ran with and proxy or direct, through an `AsyncLocalStorage` that `ApiServer.handle` sets per request |
 | `subscriptions/jetbrains.ts` | `JetbrainsAgents`: the two ACP agents (Codex, Claude Agent) in `~/.jetbrains/acp.json` (and AIR's `acp.json` when AIR is installed) that answer through the API, and Codex's `config.toml` in `<userData>/jetbrains/codex` |
 | `subscriptions/openapi.ts` | OpenAPI 3.1 description (current models as `model` examples) and the Swagger UI page, which loads swagger-ui-dist from jsDelivr pinned with SRI hashes |
 | `subscriptions/api.ts` | `SubscriptionApi`: settings (`api` in `state.json`), start/stop, key, cached subscription checks for the API tab |
@@ -194,6 +195,11 @@ All three formats (chat completions, Anthropic Messages, OpenAI Responses) parse
 models in the Anthropic Models API shape (`type`, `id`, `display_name`, `created_at`, `has_more`, `first_id`,
 `last_id`): JetBrains AIR's Anthropic account fills its model list from it (a 404 failed its Test Connection), and an
 id like `claude/sonnet` or `codex/gpt-6-luna` routes through `parseModel` when a client sends it back.
+The request log (`api.logRequests`) starts an entry in `ApiServer.handle` for every `/v1/` path except
+`/v1/openapi.json`, keyed by the response in a `WeakMap`: `read` keeps the body, `body` the model and stream flag,
+`target` the subscription, `serve` the functions, answer and tokens, and `res.write`/`res.end` are wrapped to keep
+what goes back and the status when the response closes. No header but User-Agent is kept, so never the key. The
+bridge's `/mcp/` calls are not logged. The renderer polls `api:requests` every 2 s while the switch is on.
 With functions, the tool also gets `bridgeNote` in its system prompt: it runs read-only in an empty folder, and
 without the note it took its own sandbox for the agent's and refused to write. The note names the tool's own folder, because Claude Code
 puts it into its instructions even with `--system-prompt`, and the model then wrote the agent's files there. A system prompt over 64 KiB goes to
@@ -347,7 +353,7 @@ only read, in `rename.ts`, to carry an installation over:
   "autoRepair": true,
   "checkIntervalSec": 60,
   "api": { "enabled": true, "port": 8879, "key": "adp-…", "sources": { "claude": "existing", "codex": "app", "gemini": "existing" },
-    "tuning": { "claude": { "model": "sonnet", "effort": "high", "verbosity": "", "fast": false }, "codex": { "model": "", "effort": "medium", "verbosity": "low", "fast": true }, "gemini": { … } }, "jetbrains": false },
+    "tuning": { "claude": { "model": "sonnet", "effort": "high", "verbosity": "", "fast": false }, "codex": { "model": "", "effort": "medium", "verbosity": "low", "fast": true }, "gemini": { … } }, "jetbrains": false, "logRequests": false },
   "clients": {
     "claude-code": {
       "enabled": true,
