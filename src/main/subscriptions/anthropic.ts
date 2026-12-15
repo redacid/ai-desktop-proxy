@@ -49,6 +49,12 @@ export function readAnthropic(body: Record<string, unknown>): { messages: ChatTu
   let images = 0
   for (const m of body.messages as { role?: unknown; content?: unknown }[]) {
     const role = m?.role
+    // Newer Claude Code also sends instructions as `system` messages between the turns.
+    if (role === 'system') {
+      const text = partsText(m.content)
+      if (text) turns.push({ role: 'system', content: text })
+      continue
+    }
     if (role !== 'user' && role !== 'assistant') return `unknown role ${String(role)}`
     const blocks: Block[] = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : Array.isArray(m.content) ? m.content as Block[] : []
     let content = ''

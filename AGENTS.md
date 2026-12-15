@@ -22,6 +22,9 @@ make run       # build and start the app (needs a display)
 
 - **Documentation is part of the change.** Any feature, behaviour change, new setting, new file the app writes,
   or new make target updates `docs/` for users and `docs-dev/` for internals (and the README status) in the same commit. Documentation is in English.
+- **The local API has three descriptions that must agree.** Any new or changed endpoint, request field or answer
+  in `src/main/subscriptions/` also updates the OpenAPI spec (`openapi.ts`, which Swagger UI at `/docs` shows), its
+  path list in `server.test.ts`, and `docs/api.md`. See "Changing the local API" in `docs-dev/development.md`.
 - Keep the invariants in `docs-dev/architecture.md`. In short: never overwrite or remove config values the app did not
   write; never write a config that failed to parse; clients come off the proxy before the proxy stops; never
   enable a client while the proxy is not listening; never start a service on a port another process holds; never

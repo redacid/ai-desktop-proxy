@@ -125,7 +125,7 @@ describe('ApiServer', () => {
     }
     expect(spec.openapi).toBe('3.1.0')
     expect(spec.servers[0].url).toBe(url)
-    expect(Object.keys(spec.paths)).toEqual(['/models', '/chat/completions'])
+    expect(Object.keys(spec.paths)).toEqual(['/models', '/chat/completions', '/messages', '/messages/count_tokens', '/responses'])
     // Without the key the spec does not tell which subscriptions are logged in.
     expect(spec.components.schemas.ChatCompletionRequest.properties.model.examples).toEqual(['claude/sonnet', 'codex', 'gemini/pro'])
     const keyed = await (await fetch(`${root}/openapi.json`, { headers: { authorization: `Bearer ${KEY}` } })).json() as typeof spec

@@ -163,8 +163,8 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
     setBusy(true)
     setError(null)
     try {
-      const { enabled, sources, tuning } = state
-      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, ...patch })
+      const { enabled, sources, tuning, jetbrains } = state
+      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, ...patch })
       setState(result.state)
       setPort(String(result.state.port))
       if (result.error) setError(result.error)
@@ -240,6 +240,28 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
         function calling and images.
       </p>
     </section>
+    {window.api.platform === 'desktop' && (
+      <section className="card jetbrains">
+        <header>
+          <span className={`dot ${!state.jetbrains || !state.enabled ? 'unknown' : state.jetbrainsError ? 'down' : 'ok'}`} />
+          <h2>JetBrains agents</h2>
+          <label className="switch" title={state.jetbrains ? 'Remove the agents' : 'Add the agents'}>
+            <input type="checkbox" checked={state.jetbrains} disabled={locked} onChange={(e) => void save({ jetbrains: e.target.checked })} />
+            <span />
+          </label>
+        </header>
+        <p className="detail">
+          Adds <b>Codex (AI Desktop Proxy)</b> and <b>Claude Agent (AI Desktop Proxy)</b> to the agents of JetBrains AI Assistant
+          (IntelliJ IDEA, GoLand, PyCharm…). They answer through this API with your subscriptions; no JetBrains AI plan or
+          API key sign-in in the IDE is needed.
+        </p>
+        <p className="health">{!state.jetbrains ? 'off' : !state.enabled ? 'waiting for the API to start' : state.jetbrainsError ? 'not written' : 'in ~/.jetbrains/acp.json'}</p>
+        {state.jetbrainsError && <p className="error-inline">{state.jetbrainsError}</p>}
+        <p className="detail small">
+          The IDE downloads the agents with npx the first time you pick one. Codex uses the default model set for Codex below.
+        </p>
+      </section>
+    )}
     {error && <p className="error">{error}</p>}
     {state.subscriptions.map((sub) => (
       <Subscription key={sub.id} sub={sub} locked={locked} tuning={state.tuning[sub.id]}

@@ -37,7 +37,13 @@ type Item = {
 /** A free-form tool's text as the function argument the model fills in. */
 const CUSTOM_SCHEMA = {
   type: 'object',
-  properties: { input: { type: 'string', description: 'The raw input of the tool, in the format its description gives.' } },
+  properties: {
+    input: {
+      type: 'string',
+      description: 'The raw text the tool takes, exactly as its description says (for example JavaScript source for exec, '
+        + 'a patch for apply_patch). Not JSON and not wrapped in an object.'
+    }
+  },
   required: ['input']
 }
 /** Room for a tool's grammar in its description. */

@@ -114,13 +114,18 @@ export const GEMINI_TOOLS = ['read_file', 'read_many_files', 'list_directory', '
 export const CODEX_DISABLED = ['shell_tool', 'unified_exec', 'view_image', 'apps', 'plugins', 'browser_use', 'computer_use', 'in_app_browser']
 
 /**
- * Told to the model when the caller's functions are offered. The tool runs read-only in an empty folder and says
+ * Told to the model when the caller's functions are offered, with the tool's own working folder. The tool runs read-only in an empty folder and says
  * so in its own instructions; without this the model takes that for the caller's environment and refuses to
  * write files that the caller's own tools (a coding agent's shell or patch tool) could write.
  */
-export const BRIDGE_NOTE = 'The functions of the "client" MCP server belong to the program that sent this request and run in its environment, '
+export const bridgeNote = (cwd: string): string => 'The functions of the "client" MCP server belong to the program that sent this request and run in its environment, '
   + 'with its files and permissions. Your own sandbox, working folder and approval settings do not apply to them; '
-  + 'what the instructions above say about the environment (folders, sandbox, permissions) describes where they run.'
+  + 'what the instructions above say about the environment (folders, sandbox, permissions) describes where they run. '
+  + `Your own working folder, ${cwd}, is an empty temporary folder that the caller cannot see: never use it in a path; `
+  + 'use relative paths or the working folder that the caller\'s instructions name.'
+
+/** Start of the temporary folder each tool runs in. */
+export const OWN_FOLDER_PREFIX = 'ai-desktop-proxy-api-'
 
 /** Name of the MCP server that offers the API caller's functions to the tool. */
 export const MCP_SERVER = 'client'
@@ -320,9 +325,9 @@ export interface AskOptions {
 export async function ask(id: SubscriptionId, o: AskOptions): Promise<Answer> {
   const name = SUBSCRIPTIONS[id].name
   const { system: given, prompt, images } = transcript(o.messages)
-  const system = o.mcpUrl ? [given, BRIDGE_NOTE].filter(Boolean).join('\n\n') : given
   // An empty folder: the tool finds no project files or instructions of its own there (only the request's images).
-  const cwd = await fs.mkdtemp(join(tmpdir(), 'ai-desktop-proxy-api-'))
+  const cwd = await fs.mkdtemp(join(tmpdir(), OWN_FOLDER_PREFIX))
+  const system = o.mcpUrl ? [given, bridgeNote(cwd)].filter(Boolean).join('\n\n') : given
   try {
     const files = images.map((image, i) => ({ ...image, file: join(cwd, `image-${i + 1}.${image.mediaType.split('/')[1]}`) }))
     if (id === 'codex') await Promise.all(files.map((f) => fs.writeFile(f.file, Buffer.from(f.data, 'base64'))))
