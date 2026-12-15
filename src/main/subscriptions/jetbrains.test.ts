@@ -53,6 +53,25 @@ describe('JetbrainsAgents', () => {
     expect((await read()).agent_servers[ACP_NAMES.claude].env.ANTHROPIC_AUTH_TOKEN).toBe('new-key')
   })
 
+  it('writes AIR\'s list too only while AIR is installed, and one broken file does not stop the other', async () => {
+    const air = join(dir, 'home', '.config', 'JetBrains', 'Air', 'acp.json')
+    await agents.apply(target)
+    await expect(fs.access(join(dir, 'home', '.config'))).rejects.toThrow()
+
+    await fs.mkdir(join(dir, 'home', '.config', 'JetBrains', 'Air'), { recursive: true })
+    const own = { agent_servers: { '': { command: '', args: [], env: {} } } }
+    await fs.writeFile(air, JSON.stringify(own), { mode: 0o664 })
+    await agents.apply(target)
+    const written = JSON.parse(await fs.readFile(air, 'utf8'))
+    expect(written.agent_servers['']).toEqual(own.agent_servers[''])
+    expect(written.agent_servers[ACP_NAMES.claude]).toEqual((await read()).agent_servers[ACP_NAMES.claude])
+    expect((await fs.stat(air)).mode & 0o777).toBe(0o600)
+
+    await fs.writeFile(file(), '{ broken')
+    await expect(agents.apply(null)).rejects.toThrow(/not valid JSON/)
+    expect(JSON.parse(await fs.readFile(air, 'utf8'))).toEqual(own)
+  })
+
   it('writes nothing over a file it cannot parse or an agent of the same name it did not write', async () => {
     await fs.mkdir(join(dir, 'home', '.jetbrains'), { recursive: true })
     await fs.writeFile(file(), '{ broken')

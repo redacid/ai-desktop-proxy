@@ -121,7 +121,7 @@ port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is invo
 | `subscriptions/responses.ts` | OpenAI Responses format (`/v1/responses`): input items to `ChatTurn`s; function, free-form (`custom`, as a one-argument `input` function) and namespaced tools (`additional_tools` items; non-default namespaces offered as `<ns>__<name>`, called back with `namespace`); answer as a response or its event stream |
 | `subscriptions/wire.ts` | `Writer` (how a format writes text, the end and errors), JSON and SSE helpers, shared image and name checks |
 | `subscriptions/bridge.ts` | `ToolBridge`: function calling (`tools`) through an MCP server per tool process at `/mcp/<token>`; holds the model's calls until the caller sends their results, stops idle sessions; moves paths in the tool's own temporary folder to the caller's working folder (`callerFolder`) |
-| `subscriptions/jetbrains.ts` | `JetbrainsAgents`: the two ACP agents (Codex, Claude Agent) in `~/.jetbrains/acp.json` that answer through the API, and Codex's `config.toml` in `<userData>/jetbrains/codex` |
+| `subscriptions/jetbrains.ts` | `JetbrainsAgents`: the two ACP agents (Codex, Claude Agent) in `~/.jetbrains/acp.json` (and AIR's `acp.json` when AIR is installed) that answer through the API, and Codex's `config.toml` in `<userData>/jetbrains/codex` |
 | `subscriptions/openapi.ts` | OpenAPI 3.1 description (current models as `model` examples) and the Swagger UI page, which loads swagger-ui-dist from jsDelivr pinned with SRI hashes |
 | `subscriptions/api.ts` | `SubscriptionApi`: settings (`api` in `state.json`), start/stop, key, cached subscription checks for the API tab |
 | `status.ts` | `StatusMonitor` (polling, combined health; `refresh(onStep)` reports each component for a manual check) and the status-line functions for each card |
@@ -235,7 +235,10 @@ through its file tools, which stay off, so images for it get 400. The body limit
 
 JetBrains agents (`api.jetbrains`, desktop only). The IDE's own agents with "API Key" sign-in never finish preparing
 with a local provider, so `JetbrainsAgents` adds two custom agents to `~/.jetbrains/acp.json` (`agent_servers`,
-launched by the IDE with `npx --yes <ACP_PACKAGES>`). Codex gets `CODEX_HOME=<userData>/jetbrains/codex`, whose
+launched by the IDE with `npx --yes <ACP_PACKAGES>`). JetBrains AIR (Fleet-based) reads the same format from
+`~/.config/JetBrains/Air/acp.json` (its `configsPath`), so the entries go there too, but only while that folder
+exists: the app never creates AIR's config folder. Each file is applied on its own and the errors are joined, so a
+broken file does not keep the agents out of the other. Codex gets `CODEX_HOME=<userData>/jetbrains/codex`, whose
 `config.toml` makes the API its only provider (`wire_api = "responses"`, key in `experimental_bearer_token`) with a
 real model name (`codex` alone gives Codex fallback model metadata, and it then believes it is read-only). Claude
 Agent checks for a key before it starts, so its entry carries `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`, with
@@ -307,7 +310,7 @@ These protect the user's configs and running sessions; keep them when changing c
 - Never touch a headroom the app did not start.
 - Install anything only after the user confirms a dialog that names the command. In the server build the dialog is
   in the browser, and no open interface means no.
-- `~/.jetbrains/acp.json`: change only the agent entries marked `AI_DESKTOP_PROXY=1`; refuse a file that does not
+- `~/.jetbrains/acp.json` and AIR's `~/.config/JetBrains/Air/acp.json`: change only the agent entries marked `AI_DESKTOP_PROXY=1`; refuse a file that does not
   parse and an agent of the same name without the mark. With the entries in it (and the API key) the file loses
   group and other access, the one mode change the app makes to a file it does not own.
 - The local API accepts only local Host names on the desktop; extra names come only from the server build's
