@@ -3,6 +3,7 @@ import { EFFORTS, VERBOSITY, type ApiSettings, type ApiState, type LoginSource, 
 import type { ProxyEnv } from '../proxy-env'
 import type { ApiPrefs } from '../store'
 import { ask, MODEL_NAME, SUBSCRIPTION_IDS } from './cli'
+import type { JetbrainsAgents } from './jetbrains'
 import type { Subscriptions } from './logins'
 import { ApiServer, newKey } from './server'
 
@@ -14,6 +15,7 @@ const SESSION_TIMEOUT_MS = 2 * 60 * 60_000
 /** Checks the API settings from the API tab; returns an error message or null. */
 export function validateApiSettings(s: ApiSettings, taken: { port: number; what: string }[]): string | null {
   if (!Number.isInteger(s.port) || s.port < 1024 || s.port > 65535) return 'API port must be a whole number from 1024 to 65535'
+  if (typeof s.jetbrains !== 'boolean') return 'invalid JetBrains agents setting'
   const clash = taken.find((t) => t.port === s.port)
   if (clash) return `the API port is already used by ${clash.what}`
   for (const id of SUBSCRIPTION_IDS) {
@@ -40,6 +42,8 @@ export interface SubscriptionApiDeps {
   route?: (id: SubscriptionId) => Promise<ProxyEnv | null>
   /** How a container exposes the API; unset on the desktop (127.0.0.1 and local Host names only). */
   exposure?: ApiExposure
+  /** Desktop only: the JetBrains agents' entries, kept in step with the settings. */
+  jetbrains?: JetbrainsAgents
 }
 
 export interface ApiExposure {
@@ -55,6 +59,7 @@ export interface ApiExposure {
 export class SubscriptionApi extends EventEmitter {
   readonly server: ApiServer
   private error: string | null = null
+  private jetbrainsError: string | null = null
   private infos: { at: number; sources: string; list: SubscriptionInfo[] } | null = null
 
   constructor(private readonly deps: SubscriptionApiDeps) {
@@ -118,7 +123,8 @@ export class SubscriptionApi extends EventEmitter {
       active: this.server.active,
       served: this.server.served,
       lastError: this.server.lastError,
-      subscriptions: await this.subscriptionInfos(force)
+      subscriptions: await this.subscriptionInfos(force),
+      jetbrainsError: this.jetbrainsError
     }
   }
 
@@ -129,6 +135,7 @@ export class SubscriptionApi extends EventEmitter {
     this.error = null
     if (!prefs.enabled) {
       await this.server.stop()
+      await this.syncJetbrains()
       return
     }
     try {
@@ -140,7 +147,23 @@ export class SubscriptionApi extends EventEmitter {
         ? `port ${prefs.port} is taken${owner ? ` by ${owner}` : ''}; choose another port`
         : (err as Error).message
     }
+    await this.syncJetbrains()
     this.emit('change')
+  }
+
+  /** Writes the JetBrains agents while the API and the setting are on, with the current address, key and model. */
+  private async syncJetbrains(): Promise<void> {
+    const { jetbrains } = this.deps
+    if (!jetbrains) return
+    const prefs = this.deps.prefs()
+    try {
+      await jetbrains.apply(prefs.enabled && prefs.jetbrains
+        ? { base: `http://127.0.0.1:${prefs.port}`, key: prefs.key, codexModel: prefs.tuning.codex.model || (await this.defaultModel('codex')) }
+        : null)
+      this.jetbrainsError = null
+    } catch (err) {
+      this.jetbrainsError = (err as Error).message
+    }
   }
 
   async save(settings: ApiSettings): Promise<void> {
@@ -150,10 +173,13 @@ export class SubscriptionApi extends EventEmitter {
       const { model, effort, verbosity, fast } = settings.tuning[id]
       return [id, { model, effort, verbosity, fast }]
     })) as Record<SubscriptionId, ModelTuning>
-    await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning })
+    await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning, jetbrains: settings.jetbrains })
     this.infos = null
     if (prefs.enabled !== settings.enabled || prefs.port !== settings.port || (settings.enabled && !this.server.listening)) await this.apply()
-    else this.emit('change')
+    else {
+      await this.syncJetbrains()
+      this.emit('change')
+    }
   }
 
   /** Forgets cached checks, e.g. after a logout or an install. */
@@ -164,6 +190,7 @@ export class SubscriptionApi extends EventEmitter {
 
   async regenerateKey(): Promise<void> {
     await this.deps.save({ ...this.deps.prefs(), key: newKey() })
+    await this.syncJetbrains()
     this.emit('change')
   }
 

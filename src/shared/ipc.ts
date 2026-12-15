@@ -297,6 +297,8 @@ export interface ApiSettings {
   port: number
   sources: Record<SubscriptionId, LoginSource>
   tuning: Record<SubscriptionId, ModelTuning>
+  /** Desktop only: agents for JetBrains AI Assistant in ~/.jetbrains/acp.json that answer through this API. */
+  jetbrains: boolean
 }
 
 export interface ApiState extends ApiSettings {
@@ -313,6 +315,8 @@ export interface ApiState extends ApiSettings {
   served: number
   lastError: string | null
   subscriptions: SubscriptionInfo[]
+  /** Why the JetBrains agents could not be written or removed. */
+  jetbrainsError: string | null
 }
 
 export const IPC = {

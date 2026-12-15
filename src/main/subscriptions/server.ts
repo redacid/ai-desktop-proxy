@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { SubscriptionId } from '@shared/ipc'
 import { CliError, MODEL_NAME, SUBSCRIPTION_IDS, type Answer, type ChatImage, type ChatTurn } from './cli'
-import { ToolBridge, type ClientTool, type ToolResult } from './bridge'
+import { ToolBridge, callerFolder, type ClientTool, type ToolResult } from './bridge'
 import { anthropicWriter, countTokens, readAnthropic } from './anthropic'
 import { openApiSpec, swaggerPage } from './openapi'
 import { readResponses, responsesWriter } from './responses'
@@ -371,7 +371,7 @@ export class ApiServer extends EventEmitter {
         ? await this.deps.answer(target.id, target.model, messages, onDelta, controller.signal)
         : (await this.bridge.resume(trailingResults(messages), onDelta, controller.signal))
           ?? await this.bridge.start(tools, (mcpUrl, delta, signal) => this.deps.answer(target.id, target.model, messages, delta, signal, mcpUrl),
-            onDelta, controller.signal)
+            onDelta, controller.signal, callerFolder(messages))
       this.served++
       this.lastError = null
       writer.done(answer)

@@ -153,10 +153,27 @@ can answer them.
 The agent keeps running its tools itself, on your computer and with its own permissions and approvals; the
 subscription's tool only decides what to call, exactly as in [function calling](#function-calling).
 
-**JetBrains AI Assistant.** Add the API in AI Assistant's model settings as an OpenAI-compatible provider, with the
-base URL `http://127.0.0.1:8879/v1` and the API key. The chat uses chat completions; the agents (Codex, Claude Agent)
-get the same provider as their "custom model gateway" and use the formats above. JetBrains' Claude Agent refuses a
-Claude Free, Pro, Max or Team login of its own, so through this API is the way to run it on such a subscription.
+**JetBrains AI Assistant.** For the chat, add the API in AI Assistant's model settings as an OpenAI-compatible
+provider, with the base URL `http://127.0.0.1:8879/v1` and the API key.
+
+For the agents, turn on **JetBrains agents** on the API tab. The IDE's own agents with "API Key" sign-in stay in
+"Preparing" with a local provider and never send a request, so the app adds two agents of its own to
+`~/.jetbrains/acp.json`, the IDE's file for custom agents:
+
+- **Codex (AI Desktop Proxy)** runs `npx --yes @agentclientprotocol/codex-acp` with a Codex configuration the app
+  keeps in `~/.config/ai-desktop-proxy/jetbrains/codex`: this API as its only provider, the key, and the default
+  model set for Codex on the API tab (or the first model your login offers).
+- **Claude Agent (AI Desktop Proxy)** runs `npx --yes @agentclientprotocol/claude-agent-acp` with this API's address
+  and key in its environment, and its own Claude Code settings folder `~/.config/ai-desktop-proxy/jetbrains/claude`,
+  so your `~/.claude` (and its login) does not get in the way. Its sessions and settings stay in that folder;
+  your global `CLAUDE.md`, skills and plugins are not loaded there.
+
+Pick them in AI Assistant's agent menu; the IDE downloads them with npx the first time. They need the app running
+with the API on. The key is in `acp.json` for Claude Agent, because it checks for one before it starts: turning the
+switch off takes both entries out again, and a new key or port is written into them at once. The app changes only
+the two entries it wrote and writes nothing over an `acp.json` it cannot parse or an agent of the same name it did
+not write. JetBrains' own Claude Agent refuses a Claude Free, Pro, Max or Team login, so this is the way to run
+Claude Agent on such a subscription.
 
 **Claude Code** on its own:
 

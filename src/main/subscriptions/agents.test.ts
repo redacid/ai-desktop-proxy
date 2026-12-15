@@ -48,6 +48,7 @@ describe('Anthropic messages', () => {
       system: [{ type: 'text', text: 'Be brief.' }],
       tools: [{ name: 'Bash', description: 'Run', input_schema: { type: 'object', properties: { command: { type: 'string' } } } }, { type: 'web_search_20250305', name: 'web_search' }],
       messages: [
+        { role: 'system', content: 'Use tools.' },
         { role: 'user', content: [{ type: 'text', text: 'List files' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBO' } }] },
         { role: 'assistant', content: [{ type: 'thinking', thinking: 'hm' }, { type: 'tool_use', id: 'call_1', name: 'Bash', input: { command: 'ls' } }] },
         { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call_1', content: [{ type: 'text', text: 'a.txt' }] }, { type: 'text', text: '<reminder>' }] }
@@ -57,6 +58,7 @@ describe('Anthropic messages', () => {
     expect(read.tools.map((t) => t.name)).toEqual(['Bash'])
     expect(read.messages).toEqual([
       { role: 'system', content: 'Be brief.' },
+      { role: 'system', content: 'Use tools.' },
       { role: 'user', content: 'List files[image 1]', images: [{ mediaType: 'image/png', data: 'iVBO' }] },
       { role: 'assistant', content: '', toolCalls: [{ id: 'call_1', name: 'Bash', arguments: '{"command":"ls"}' }] },
       { role: 'tool', toolCallId: 'call_1', content: 'a.txt\n\n<reminder>' }

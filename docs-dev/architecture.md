@@ -120,7 +120,8 @@ port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is invo
 | `subscriptions/anthropic.ts` | Anthropic Messages format (`/v1/messages`, `count_tokens`): request to `ChatTurn`s and tools (`tool_result` blocks last, so a waiting bridge session finds them), answer as a message or its event stream |
 | `subscriptions/responses.ts` | OpenAI Responses format (`/v1/responses`): input items to `ChatTurn`s; function, free-form (`custom`, as a one-argument `input` function) and namespaced tools (`additional_tools` items; non-default namespaces offered as `<ns>__<name>`, called back with `namespace`); answer as a response or its event stream |
 | `subscriptions/wire.ts` | `Writer` (how a format writes text, the end and errors), JSON and SSE helpers, shared image and name checks |
-| `subscriptions/bridge.ts` | `ToolBridge`: function calling (`tools`) through an MCP server per tool process at `/mcp/<token>`; holds the model's calls until the caller sends their results, stops idle sessions |
+| `subscriptions/bridge.ts` | `ToolBridge`: function calling (`tools`) through an MCP server per tool process at `/mcp/<token>`; holds the model's calls until the caller sends their results, stops idle sessions; moves paths in the tool's own temporary folder to the caller's working folder (`callerFolder`) |
+| `subscriptions/jetbrains.ts` | `JetbrainsAgents`: the two ACP agents (Codex, Claude Agent) in `~/.jetbrains/acp.json` that answer through the API, and Codex's `config.toml` in `<userData>/jetbrains/codex` |
 | `subscriptions/openapi.ts` | OpenAPI 3.1 description (current models as `model` examples) and the Swagger UI page, which loads swagger-ui-dist from jsDelivr pinned with SRI hashes |
 | `subscriptions/api.ts` | `SubscriptionApi`: settings (`api` in `state.json`), start/stop, key, cached subscription checks for the API tab |
 | `status.ts` | `StatusMonitor` (polling, combined health; `refresh(onStep)` reports each component for a manual check) and the status-line functions for each card |
@@ -191,8 +192,9 @@ All three formats (chat completions, Anthropic Messages, OpenAI Responses) parse
 `ClientTool[]` and run through `ApiServer.serve`; only the `Writer` differs. Provider model names (`claude-…`,
 `gpt-…`) map to a subscription in `parseModel`. An Anthropic `GET /v1/models` (with `anthropic-version`) gets a 404
 on purpose: Claude Agent narrows its model picker to a gateway's listing, and ours has no Claude model names.
-With functions, the tool also gets `BRIDGE_NOTE` in its system prompt: it runs read-only in an empty folder, and
-without the note it took its own sandbox for the agent's and refused to write. A system prompt over 64 KiB goes to
+With functions, the tool also gets `bridgeNote` in its system prompt: it runs read-only in an empty folder, and
+without the note it took its own sandbox for the agent's and refused to write. The note names the tool's own folder, because Claude Code
+puts it into its instructions even with `--system-prompt`, and the model then wrote the agent's files there. A system prompt over 64 KiB goes to
 Claude Code with `--system-prompt-file` (Linux limits one argument to 128 KiB; an agent's prompt with its tool
 descriptions can pass it).
 
@@ -227,6 +229,22 @@ through its file tools, which stay off, so images for it get 400. The body limit
 `<userData>/subscriptions/<id>`. The app never logs the user's own tool login in or out, and writes Gemini's
 `security.auth.selectedType` only in its own folder. Installing a missing CLI runs `npm install --global --prefix
 ~/.local <package>` after a confirmation naming the command, inside `exclusive`.
+
+JetBrains agents (`api.jetbrains`, desktop only). The IDE's own agents with "API Key" sign-in never finish preparing
+with a local provider, so `JetbrainsAgents` adds two custom agents to `~/.jetbrains/acp.json` (`agent_servers`,
+launched by the IDE with `npx --yes <ACP_PACKAGES>`). Codex gets `CODEX_HOME=<userData>/jetbrains/codex`, whose
+`config.toml` makes the API its only provider (`wire_api = "responses"`, key in `experimental_bearer_token`) with a
+real model name (`codex` alone gives Codex fallback model metadata, and it then believes it is read-only). Claude
+Agent checks for a key before it starts, so its entry carries `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`, with
+`CLAUDE_CONFIG_DIR=<userData>/jetbrains/claude` (the user's `~/.claude` has an `apiKeyHelper` that would send another
+key). Each entry has `AI_DESKTOP_PROXY=1` in its environment: only marked entries are changed or removed.
+`SubscriptionApi.syncJetbrains` writes them while the API and the setting are on and removes them otherwise, after
+every save, start, stop and new key. Turning it on asks first, naming the npx commands.
+
+Claude Code puts its working folder in its instructions even with `--system-prompt`, and with the caller's tools the
+model wrote the agent's files there; `bridgeNote` names that folder, and `callerFolder` reads the agent's working
+folder (Claude Code's `Primary working directory:`, Codex's `<cwd>`) so `ToolBridge` replaces the tool's folder in
+call arguments with it (or `.`). Newer Claude Code also sends `system` messages between the turns.
 
 ## Client state machine
 
@@ -286,6 +304,8 @@ These protect the user's configs and running sessions; keep them when changing c
 - Never touch a headroom the app did not start.
 - Install anything only after the user confirms a dialog that names the command. In the server build the dialog is
   in the browser, and no open interface means no.
+- `~/.jetbrains/acp.json`: change only the agent entries marked `AI_DESKTOP_PROXY=1`; refuse a file that does not
+  parse and an agent of the same name without the mark.
 - The local API accepts only local Host names on the desktop; extra names come only from the server build's
   environment, never from the UI.
 
@@ -318,7 +338,7 @@ only read, in `rename.ts`, to carry an installation over:
   "autoRepair": true,
   "checkIntervalSec": 60,
   "api": { "enabled": true, "port": 8879, "key": "adp-…", "sources": { "claude": "existing", "codex": "app", "gemini": "existing" },
-    "tuning": { "claude": { "model": "sonnet", "effort": "high", "verbosity": "", "fast": false }, "codex": { "model": "", "effort": "medium", "verbosity": "low", "fast": true }, "gemini": { … } } },
+    "tuning": { "claude": { "model": "sonnet", "effort": "high", "verbosity": "", "fast": false }, "codex": { "model": "", "effort": "medium", "verbosity": "low", "fast": true }, "gemini": { … } }, "jetbrains": false },
   "clients": {
     "claude-code": {
       "enabled": true,

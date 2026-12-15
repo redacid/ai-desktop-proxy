@@ -190,7 +190,7 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
                 type: 'object',
                 required: ['role', 'content'],
                 properties: {
-                  role: { type: 'string', enum: ['user', 'assistant'] },
+                  role: { type: 'string', enum: ['user', 'assistant', 'system'], description: '`system` messages (newer Claude Code sends them) join the system prompt' },
                   content: {
                     oneOf: [{ type: 'string' }, {
                       type: 'array',

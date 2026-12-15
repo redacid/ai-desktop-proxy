@@ -34,6 +34,7 @@ import { normalizeUrl, validateSettings } from './settings'
 import { apiClients, clientsStatus, compressorStatus, proxyStatus, StatusMonitor } from './status'
 import { AppStore, type Settings } from './store'
 import { SubscriptionApi, validateApiSettings, type ApiExposure } from './subscriptions/api'
+import { ACP_PACKAGES, JetbrainsAgents } from './subscriptions/jetbrains'
 import { SUBSCRIPTIONS } from './subscriptions/cli'
 import { Subscriptions } from './subscriptions/logins'
 
@@ -123,6 +124,8 @@ export class Core extends EventEmitter {
       subscriptions: this.subscriptions,
       version: opts.version,
       exposure: opts.exposure,
+      // A desktop's IDE: the server build has no JetBrains IDE next to it.
+      jetbrains: opts.exposure ? undefined : new JetbrainsAgents({ home: opts.home, root: join(opts.userData, 'jetbrains') }),
       // Through our proxy only while our service holds the port the tool would use (and, for the HTTPS proxy, its CA
       // exists): otherwise the request goes direct, as it would with the proxy off.
       route: async (id) => {
@@ -419,6 +422,13 @@ export class Core extends EventEmitter {
       { port: proxyPort, what: 'the proxy' }, { port: codexPort, what: 'the Codex listener' }, { port: headroomPort, what: 'headroom' }
     ])
     if (invalid) return { ok: false, error: invalid, state: await this.subscriptionApi.state() }
+    if (input.jetbrains && !this.store.settings.api.jetbrains) {
+      const ok = await this.ui.confirm('Add the JetBrains agents?',
+        `Adds two agents to ~/.jetbrains/acp.json. The first time you pick one, the IDE runs:\n`
+        + Object.values(ACP_PACKAGES).map((p) => `npx --yes ${p}`).join('\n')
+        + '\n\nClaude Agent gets the API key in that file; remove the agents here to take it out again.', 'Add agents')
+      if (!ok) return { ok: true, state: await this.subscriptionApi.state() }
+    }
     await this.subscriptionApi.save(input)
     const state = await this.subscriptionApi.state()
     return state.error ? { ok: false, error: state.error, state } : { ok: true, state }

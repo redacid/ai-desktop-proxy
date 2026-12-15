@@ -19,6 +19,8 @@ export interface ApiPrefs {
   sources: Record<SubscriptionId, LoginSource>
   /** Per subscription: default model, reasoning level and other tool options, set on the API tab. */
   tuning: Record<SubscriptionId, ModelTuning>
+  /** Agents for JetBrains AI Assistant (subscriptions/jetbrains.ts). */
+  jetbrains: boolean
 }
 
 export const DEFAULT_API_PORT = 8879
@@ -49,7 +51,8 @@ export const DEFAULT_SETTINGS: Settings = {
   clients: {},
   api: {
     enabled: false, port: DEFAULT_API_PORT, key: '', sources: { claude: 'existing', codex: 'existing', gemini: 'existing' },
-    tuning: { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } }
+    tuning: { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } },
+    jetbrains: false
   }
 }
 

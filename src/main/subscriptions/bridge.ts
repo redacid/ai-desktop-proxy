@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { Answer } from './cli'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { OWN_FOLDER_PREFIX, type Answer, type ChatTurn } from './cli'
 
 /**
  * Function calling for API callers, through the tools' own MCP support. A request with `tools` starts the
@@ -25,6 +27,21 @@ export const IDLE_MS = 10 * 60_000
 const MAX_SESSIONS = 8
 const MAX_MCP_BODY = 1024 * 1024
 
+/**
+ * The tools' own temporary folders in a call's arguments. Claude Code names its folder in its instructions even
+ * with --system-prompt, and the model then writes the caller's files there; such paths go to the caller's folder.
+ */
+const OWN_FOLDER = new RegExp(`${join(tmpdir(), OWN_FOLDER_PREFIX).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\w-]+`, 'g')
+
+/** The caller's working folder, as coding agents state it: Claude Code in its instructions, Codex in a <cwd> tag. */
+export function callerFolder(messages: ChatTurn[]): string | null {
+  for (const m of messages) {
+    const found = /Primary working directory: (\S+)/.exec(m.content) ?? /<cwd>([^<\n]+)<\/cwd>/.exec(m.content)
+    if (found) return found[1]
+  }
+  return null
+}
+
 interface Call { call: ToolCall; reply: (content: string | null) => void }
 
 class Session {
@@ -41,7 +58,8 @@ class Session {
   stopped = false
   wake: () => void = () => {}
 
-  constructor(readonly tools: ClientTool[]) {}
+  /** `folder` is the caller's working folder, when it says so (callerFolder). */
+  constructor(readonly tools: ClientTool[], readonly folder: string | null) {}
 }
 
 export class ToolBridge {
@@ -55,12 +73,12 @@ export class ToolBridge {
   }
 
   /** Starts a session for a new conversation; resolves at the first tool calls or the final answer. */
-  async start(tools: ClientTool[], run: RunFn, onDelta: (text: string) => void, signal: AbortSignal): Promise<Answer> {
+  async start(tools: ClientTool[], run: RunFn, onDelta: (text: string) => void, signal: AbortSignal, folder: string | null = null): Promise<Answer> {
     if (this.sessions.size >= MAX_SESSIONS) {
       const oldest = [...this.sessions.values()].find((s) => s.idle)
       if (oldest) this.stop(oldest)
     }
-    const session = new Session(tools)
+    const session = new Session(tools, folder)
     this.sessions.set(session.token, session)
     run(`${this.base()}/mcp/${session.token}`, (text) => { session.text += text; session.onDelta(text) }, session.controller.signal)
       .then((answer) => { session.outcome = { answer } }, (error: unknown) => { session.outcome = { error } })
@@ -184,7 +202,7 @@ export class ToolBridge {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
     if (!session.tools.some((t) => t.name === name)) return event({ content: [{ type: 'text', text: `Unknown function ${String(name)}` }], isError: true })
     const call: Call = {
-      call: { id: `call_${randomBytes(12).toString('base64url')}`, name: name as string, arguments: JSON.stringify(args ?? {}) },
+      call: { id: `call_${randomBytes(12).toString('base64url')}`, name: name as string, arguments: JSON.stringify(args ?? {}).replace(OWN_FOLDER, JSON.stringify(session.folder ?? '.').slice(1, -1)) },
       reply: (content) => event(content === null
         ? { content: [{ type: 'text', text: 'The request was stopped before the function returned.' }], isError: true }
         : { content: [{ type: 'text', text: content }] })

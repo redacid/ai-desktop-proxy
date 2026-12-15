@@ -1,6 +1,8 @@
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ToolBridge } from './bridge'
-import type { Answer } from './cli'
+import { ToolBridge, callerFolder } from './bridge'
+import { OWN_FOLDER_PREFIX, type Answer } from './cli'
 import { ApiServer, type AnswerFn } from './server'
 
 const KEY = 'adp-test-key'
@@ -63,6 +65,28 @@ describe('function calling through the bridge', () => {
     })).json() as { choices: { message: { content: string }; finish_reason: string }[] }
     expect(second.choices[0]).toMatchObject({ message: { content: 'Weather: sunny' }, finish_reason: 'stop' })
     expect(server!.bridge.size).toBe(0)
+  })
+
+  it('moves paths in the tool\'s own folder to the caller\'s working folder', async () => {
+    const own = join(tmpdir(), `${OWN_FOLDER_PREFIX}Ab1-x9`)
+    const url = await start(async (_id, _model, _messages, _onDelta, _signal, mcpUrl) => {
+      await rpc(mcpUrl!, 'tools/call', { name: 'get_weather', arguments: { city: `${own}/notes/f.txt`, also: own } })
+      return done('unreached')
+    })
+    const call = async (system: string): Promise<string> => {
+      const r = await (await post(url, { model: 'claude', tools: [weather], messages: [{ role: 'system', content: system }, ask] })).json() as {
+        choices: { message: { tool_calls: { function: { arguments: string } }[] } }[]
+      }
+      return r.choices[0].message.tool_calls[0].function.arguments
+    }
+    expect(JSON.parse(await call(' - Primary working directory: /home/me/proj\n'))).toEqual({ city: '/home/me/proj/notes/f.txt', also: '/home/me/proj' })
+    expect(JSON.parse(await call('No folder here.'))).toEqual({ city: './notes/f.txt', also: '.' })
+  })
+
+  it('reads the caller\'s working folder as Claude Code and Codex state it', () => {
+    expect(callerFolder([{ role: 'system', content: 'x\n - Primary working directory: /a/b\n' }])).toBe('/a/b')
+    expect(callerFolder([{ role: 'user', content: '<environment_context>\n  <cwd>/c d/e</cwd>\n</environment_context>' }])).toBe('/c d/e')
+    expect(callerFolder([{ role: 'user', content: 'hi' }])).toBeNull()
   })
 
   it('streams the call as a tool_calls chunk', async () => {
