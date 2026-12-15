@@ -31,6 +31,9 @@ describe('command', () => {
     expect(args).toEqual(['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--tools', '',
       '--strict-mcp-config', '--no-session-persistence', '--setting-sources', 'project', '--model=sonnet', '--system-prompt', 'sys'])
     expect(stdin).toBe('hello')
+    const long = command('claude', '', 'sys', 'hello', null, null, [], undefined, '/tmp/x/system-prompt.txt').args
+    expect(long.slice(-2)).toEqual(['--system-prompt-file', '/tmp/x/system-prompt.txt'])
+    expect(long).not.toContain('--system-prompt')
   })
   it('runs Codex read-only and ephemeral, without user config, tools or MCP servers, the system prompt before the request', () => {
     const { args, stdin } = command('codex', '', 'sys', 'hello')

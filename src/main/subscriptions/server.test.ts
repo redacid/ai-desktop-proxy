@@ -24,7 +24,9 @@ describe('parseModel and readMessages', () => {
   it('splits subscription and model', () => {
     expect(parseModel('codex/gpt-6.1-terra')).toEqual({ id: 'codex', model: 'gpt-6.1-terra' })
     expect(parseModel('gemini')).toEqual({ id: 'gemini', model: '' })
-    expect(parseModel('gpt-4o')).toBeNull()
+    expect(parseModel('llama-3')).toBeNull()
+    expect(parseModel('gpt-5.5')).toEqual({ id: 'codex', model: 'gpt-5.5' })
+    expect(parseModel('claude-opus-4-7[1m]')).toEqual({ id: 'claude', model: 'claude-opus-4-7' })
     expect(parseModel('claude/--tools=Bash')).toBeNull()
   })
   it('accepts text parts, refuses images and reads functions', () => {
@@ -111,7 +113,7 @@ describe('ApiServer', () => {
     expect(res.status).toBe(429)
     expect((await res.json() as { error: { message: string } }).error.message).toContain('usage limit')
     expect(server!.lastError).toContain('usage limit')
-    expect((await post(url, { model: 'gpt-4o', messages: [{ role: 'user', content: 'x' }] })).status).toBe(404)
+    expect((await post(url, { model: 'llama-3', messages: [{ role: 'user', content: 'x' }] })).status).toBe(404)
   })
 
   it('serves the OpenAPI description and Swagger UI without the key', async () => {

@@ -4,11 +4,18 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { SubscriptionId } from '@shared/ipc'
 import { CliError, MODEL_NAME, SUBSCRIPTION_IDS, type Answer, type ChatImage, type ChatTurn } from './cli'
 import { ToolBridge, type ClientTool, type ToolResult } from './bridge'
+import { anthropicWriter, countTokens, readAnthropic } from './anthropic'
 import { openApiSpec, swaggerPage } from './openapi'
+import { readResponses, responsesWriter } from './responses'
+import { FUNCTION_NAME, readImage, sendJson, startStream, type Part, type Writer } from './wire'
+
+export { readImage }
 
 /**
  * The local OpenAI-compatible API: GET /v1/models and POST /v1/chat/completions on 127.0.0.1, each
- * request answered by a subscription's command-line tool. A model is "<subscription>/<model>"
+ * request answered by a subscription's command-line tool. Coding agents get the formats they speak too:
+ * POST /v1/messages (Anthropic, for Claude Code and agents built on it) and POST /v1/responses (OpenAI
+ * Responses, for Codex). A model is "<subscription>/<model>"
  * ("claude/sonnet", "codex/gpt-…", "gemini/pro") or just "<subscription>" for the tool's default.
  * Every request needs the app's key as a bearer token, since any local user can reach the port.
  */
@@ -40,30 +47,27 @@ export interface ServerDeps {
 
 export const newKey = (): string => `adp-${randomBytes(24).toString('base64url')}`
 
-/** Subscription and model of an API model id; null when it names no subscription. */
+/** Which subscription answers a provider's own model name, for agents that send those ("claude-sonnet-4-6", "gpt-5.5"). */
+const FAMILIES: [RegExp, SubscriptionId][] = [[/^claude-/i, 'claude'], [/^(gpt-|o\d|codex-)/i, 'codex'], [/^gemini-/i, 'gemini']]
+
+/**
+ * Subscription and model of an API model id ("claude/sonnet", "codex"), or of a provider's own model name;
+ * null when it names no subscription. A context-size suffix like "[1m]" is dropped.
+ */
 export function parseModel(model: string): { id: SubscriptionId; model: string } | null {
   const [head, ...rest] = model.split('/')
   const id = SUBSCRIPTION_IDS.find((s) => s === head)
   const name = rest.join('/')
-  return id && (!name || MODEL_NAME.test(name)) ? { id, model: name } : null
+  if (id) return !name || MODEL_NAME.test(name) ? { id, model: name } : null
+  const bare = model.replace(/\[[^\]]*\]$/, '')
+  const family = FAMILIES.find(([re]) => re.test(bare))
+  return family && MODEL_NAME.test(bare) ? { id: family[1], model: bare } : null
 }
 
-type Part = { type?: string; text?: string; image_url?: { url?: unknown } | string }
 
-/** Image types both Claude Code and Codex take. */
-const DATA_URL = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/
 /** Subscriptions whose tool can take images. */
 export const IMAGE_INPUT: SubscriptionId[] = ['claude', 'codex']
 
-/** An image part's data URL as a media type and base64 data, or why it cannot be used. */
-export function readImage(part: Part): ChatImage | string {
-  const url = typeof part.image_url === 'string' ? part.image_url : part.image_url?.url
-  if (typeof url !== 'string') return 'an image_url part needs image_url.url'
-  const m = DATA_URL.exec(url)
-  if (m) return { mediaType: m[1], data: m[2].replace(/\s+/g, '') }
-  if (/^https?:/i.test(url)) return 'images must be sent as data: URLs (base64); the API does not download images from the web'
-  return 'images must be PNG, JPEG, GIF or WebP data: URLs (data:image/png;base64,…)'
-}
 interface ChatBody {
   model?: unknown
   messages?: unknown
@@ -73,8 +77,6 @@ interface ChatBody {
   tool_choice?: unknown
 }
 
-/** Function names as OpenAI takes them; also valid MCP tool names. */
-const FUNCTION_NAME = /^[A-Za-z0-9_-]{1,64}$/
 /** Subscriptions whose tool can call the caller's functions (through the bridge). */
 export const FUNCTION_CALLING: SubscriptionId[] = ['claude', 'codex']
 
@@ -145,8 +147,10 @@ export function readMessages(body: ChatBody): ChatTurn[] | string {
   return turns
 }
 
-function keyMatches(header: string | undefined, key: string): boolean {
-  const given = Buffer.from((header ?? '').replace(/^Bearer\s+/i, ''))
+/** The key as a bearer token (OpenAI, Anthropic auth token) or in x-api-key (Anthropic API key). */
+function keyMatches(req: IncomingMessage, key: string): boolean {
+  const header = req.headers.authorization ?? (typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'] : '')
+  const given = Buffer.from(header.replace(/^Bearer\s+/i, ''))
   const wanted = Buffer.from(key)
   return given.length === wanted.length && timingSafeEqual(given, wanted)
 }
@@ -166,12 +170,6 @@ export function hostAllowed(host: string | undefined, port: number | null, extra
 /** True when the request came by one of the extra names (through an ingress or a Service), not by a local one. */
 const viaExtraName = (host: string | undefined, extra: string[]): boolean =>
   !!host && extra.some((e) => e.toLowerCase() === host.toLowerCase().replace(/:\d+$/, ''))
-
-function sendJson(res: ServerResponse, status: number, data: unknown): void {
-  const body = JSON.stringify(data)
-  res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) })
-  res.end(body)
-}
 
 const apiError = (res: ServerResponse, status: number, message: string, type = 'invalid_request_error', code: string | null = null): void =>
   sendJson(res, status, { error: { message, type, code } })
@@ -263,7 +261,7 @@ export class ApiServer extends EventEmitter {
     // only requests addressed to this computer by name or address are served.
     const extra = this.deps.allowedHosts ?? []
     if (!hostAllowed(req.headers.host, this.port, extra)) return apiError(res, 421, 'Requests must be addressed to 127.0.0.1 or localhost', 'invalid_request_error', 'wrong_host')
-    const authorized = keyMatches(req.headers.authorization, this.deps.key())
+    const authorized = keyMatches(req, this.deps.key())
     // The description and its page hold no secrets: open without the key, so a browser can show them.
     if (req.method === 'GET' && (path === '' || path === '/docs')) {
       const page = swaggerPage('/openapi.json')
@@ -285,10 +283,18 @@ export class ApiServer extends EventEmitter {
     }
     try {
       if (req.method === 'GET' && path === '/v1/models') {
+        // An Anthropic client lists models to narrow its picker to them; ours are not its names, so it gets
+        // no listing (a 4xx) and keeps its own.
+        if (req.headers['anthropic-version']) return apiError(res, 404, 'No Anthropic model listing: use the model names your client knows', 'not_found_error')
         const models = await this.deps.models()
         return sendJson(res, 200, { object: 'list', data: models.map((m) => ({ id: m.id, object: 'model', created: 0, owned_by: m.owner })) })
       }
       if (req.method === 'POST' && path === '/v1/chat/completions') return await this.chat(req, res)
+      if (req.method === 'POST' && path === '/v1/messages') return await this.messages(req, res)
+      if (req.method === 'POST' && path === '/v1/messages/count_tokens') {
+        return sendJson(res, 200, { input_tokens: countTokens(JSON.parse(await readBody(req)) as object) })
+      }
+      if (req.method === 'POST' && path === '/v1/responses') return await this.responses(req, res)
       apiError(res, 404, `No route for ${req.method} ${path}`, 'invalid_request_error', 'not_found')
     } catch (err) {
       if (!res.headersSent) apiError(res, 400, (err as Error).message)
@@ -297,67 +303,119 @@ export class ApiServer extends EventEmitter {
   }
 
   private async chat(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    let body: ChatBody
-    try {
-      body = JSON.parse(await readBody(req)) as ChatBody
-    } catch (err) {
-      return apiError(res, 400, err instanceof SyntaxError ? 'body is not valid JSON' : (err as Error).message)
-    }
-    const target = typeof body.model === 'string' ? parseModel(body.model) : null
-    if (!target) return apiError(res, 404, `Unknown model ${String(body.model)}: use one from GET /v1/models, e.g. claude/sonnet`, 'invalid_request_error', 'model_not_found')
+    const body = await this.body<ChatBody>(req, res)
+    if (!body) return
+    const target = this.target(body.model, res)
+    if (!target) return
     const messages = readMessages(body)
     if (typeof messages === 'string') return apiError(res, 400, messages)
     const tools = readTools(body)
     if (typeof tools === 'string') return apiError(res, 400, tools)
+    await this.serve(res, target, messages, tools, chatWriter(res, body.stream === true, body.model as string, !!body.stream_options?.include_usage))
+  }
+
+  private async messages(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await this.body<Record<string, unknown>>(req, res)
+    if (!body) return
+    const target = this.target(body.model, res)
+    if (!target) return
+    const read = readAnthropic(body)
+    if (typeof read === 'string') return apiError(res, 400, read)
+    await this.serve(res, target, read.messages, read.tools, anthropicWriter(res, body.stream === true, body.model as string))
+  }
+
+  private async responses(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const body = await this.body<Record<string, unknown>>(req, res)
+    if (!body) return
+    const target = this.target(body.model, res)
+    if (!target) return
+    const read = readResponses(body)
+    if (typeof read === 'string') return apiError(res, 400, read)
+    await this.serve(res, target, read.messages, read.tools, responsesWriter(res, body.stream === true, body.model as string, read.routes))
+  }
+
+  private async body<T>(req: IncomingMessage, res: ServerResponse): Promise<T | null> {
+    try {
+      const body = JSON.parse(await readBody(req)) as unknown
+      if (body && typeof body === 'object' && !Array.isArray(body)) return body as T
+      apiError(res, 400, 'body must be a JSON object')
+    } catch (err) {
+      apiError(res, 400, err instanceof SyntaxError ? 'body is not valid JSON' : (err as Error).message)
+    }
+    return null
+  }
+
+  private target(model: unknown, res: ServerResponse): { id: SubscriptionId; model: string } | null {
+    const target = typeof model === 'string' ? parseModel(model) : null
+    if (!target) apiError(res, 404, `Unknown model ${String(model)}: use one from GET /v1/models, e.g. claude/sonnet`, 'invalid_request_error', 'model_not_found')
+    return target
+  }
+
+  /** Runs the tool for one request of any format and hands what it says to the format's writer. */
+  private async serve(res: ServerResponse, target: { id: SubscriptionId; model: string }, messages: ChatTurn[], tools: ClientTool[], writer: Writer): Promise<void> {
     if (messages.some((m) => m.images) && !IMAGE_INPUT.includes(target.id)) {
-      return apiError(res, 400, `images are not supported with ${target.id}: use claude or codex`, 'invalid_request_error', 'images_not_supported')
+      return writer.fail(400, 'invalid_request_error', 'images_not_supported', `images are not supported with ${target.id}: use claude or codex`)
     }
     if (tools.length && !FUNCTION_CALLING.includes(target.id)) {
-      return apiError(res, 400, `tools (function calling) are not supported with ${target.id}: use claude or codex`, 'invalid_request_error', 'tools_not_supported')
+      return writer.fail(400, 'invalid_request_error', 'tools_not_supported', `tools (function calling) are not supported with ${target.id}: use claude or codex`)
     }
-
-    const id = `chatcmpl-${randomUUID()}`
-    const created = Math.floor(Date.now() / 1000)
-    const model = body.model as string
     const controller = new AbortController()
     // The caller went away: stop the tool instead of letting it answer nobody.
     res.on('close', () => { if (!res.writableFinished) controller.abort() })
-    const stream = body.stream === true
-    const chunk = (delta: object, finish: string | null, usage?: object): string =>
-      `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) })}\n\n`
-
     await this.turn()
     this.emit('change')
-    let started = false
     try {
-      const onDelta = (text: string): void => {
-        if (!stream) return
-        if (!started) {
-          started = true
-          res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
-          res.write(chunk({ role: 'assistant', content: '' }, null))
-        }
-        res.write(chunk({ content: text }, null))
-      }
+      const onDelta = (text: string): void => writer.delta(text)
       // With functions: carry on the session waiting for these results, or start one for this conversation.
       const answer = !tools.length
         ? await this.deps.answer(target.id, target.model, messages, onDelta, controller.signal)
         : (await this.bridge.resume(trailingResults(messages), onDelta, controller.signal))
           ?? await this.bridge.start(tools, (mcpUrl, delta, signal) => this.deps.answer(target.id, target.model, messages, delta, signal, mcpUrl),
             onDelta, controller.signal)
+      this.served++
+      this.lastError = null
+      writer.done(answer)
+    } catch (err) {
+      if (controller.signal.aborted) return
+      const message = (err as Error).message
+      this.lastError = message
+      const { status, type, code } = statusOf(err)
+      writer.fail(status, type, code, message)
+    } finally {
+      this.release()
+      this.emit('change')
+    }
+  }
+}
+
+/** The chat completions format: one JSON answer, or chunks ending with [DONE]. */
+function chatWriter(res: ServerResponse, stream: boolean, model: string, includeUsage: boolean): Writer {
+  const id = `chatcmpl-${randomUUID()}`
+  const created = Math.floor(Date.now() / 1000)
+  const chunk = (delta: object, finish: string | null): string =>
+    `data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
+  let started = false
+  const start = (): void => {
+    if (started) return
+    started = true
+    startStream(res)
+    res.write(chunk({ role: 'assistant', content: '' }, null))
+  }
+  return {
+    delta(text) {
+      if (!stream) return
+      start()
+      res.write(chunk({ content: text }, null))
+    },
+    done(answer) {
       const toolCalls = answer.toolCalls?.map((c, index) => ({ index, id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } }))
       const usage = { prompt_tokens: answer.usage.inputTokens, completion_tokens: answer.usage.outputTokens,
         total_tokens: answer.usage.inputTokens + answer.usage.outputTokens }
-      this.served++
-      this.lastError = null
       if (stream) {
-        if (!started) {
-          res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
-          res.write(chunk({ role: 'assistant', content: '' }, null))
-        }
+        start()
         if (toolCalls) res.write(chunk({ tool_calls: toolCalls }, null))
         res.write(chunk({}, answer.finish))
-        if (body.stream_options?.include_usage) res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [], usage })}\n\n`)
+        if (includeUsage) res.write(`data: ${JSON.stringify({ id, object: 'chat.completion.chunk', created, model, choices: [], usage })}\n\n`)
         res.end('data: [DONE]\n\n')
       } else {
         sendJson(res, 200, {
@@ -372,16 +430,10 @@ export class ApiServer extends EventEmitter {
           usage
         })
       }
-    } catch (err) {
-      if (controller.signal.aborted) return
-      const message = (err as Error).message
-      this.lastError = message
-      const { status, type, code } = statusOf(err)
+    },
+    fail(status, type, code, message) {
       if (!started) apiError(res, status, message, type, code)
       else res.end(`data: ${JSON.stringify({ error: { message, type, code } })}\n\n`)
-    } finally {
-      this.release()
-      this.emit('change')
     }
   }
 }

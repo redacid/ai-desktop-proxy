@@ -134,6 +134,51 @@ within 10 minutes, the app stops that process; a later request then starts a new
 Functions run in the program that sent them, never on this computer by the tool. Gemini models answer requests with
 `tools` with an error for now.
 
+### Coding agents (Claude Code, Codex, JetBrains AI Assistant)
+
+Coding agents do not use chat completions. The API also speaks the two formats they use, so an agent can run on
+your subscriptions with its own tools (shell, file edits, patches):
+
+| Format | Address | Used by |
+|---|---|---|
+| Anthropic Messages | `POST /v1/messages` (and `/v1/messages/count_tokens`) | Claude Code, and the Claude Agent of JetBrains IDEs and Zed |
+| OpenAI Responses | `POST /v1/responses` | Codex, also as the agent of JetBrains IDEs and Zed |
+
+The key is accepted as `Authorization: Bearer <key>` or in `x-api-key`. Agents name models their own way, so besides
+`claude/…` and `codex/…` the API takes the providers' names: `claude-…` goes to Claude, `gpt-…`, `o…` and `codex-…`
+to Codex, `gemini-…` to Gemini (a `[1m]` suffix is dropped). Agents always send tools, so only Claude and Codex
+can answer them.
+
+The agent keeps running its tools itself, on your computer and with its own permissions and approvals; the
+subscription's tool only decides what to call, exactly as in [function calling](#function-calling).
+
+**JetBrains AI Assistant.** Add the API in AI Assistant's model settings as an OpenAI-compatible provider, with the
+base URL `http://127.0.0.1:8879/v1` and the API key. The chat uses chat completions; the agents (Codex, Claude Agent)
+get the same provider as their "custom model gateway" and use the formats above. JetBrains' Claude Agent refuses a
+Claude Free, Pro, Max or Team login of its own, so through this API is the way to run it on such a subscription.
+
+**Claude Code** on its own:
+
+```bash
+ANTHROPIC_BASE_URL=http://127.0.0.1:8879 ANTHROPIC_AUTH_TOKEN=<key> claude --model claude-sonnet-4-6
+```
+
+**Codex** on its own, in `~/.codex/config.toml`, with the key in the `ADP_KEY` environment variable:
+
+```toml
+model_provider = "adp"
+
+[model_providers.adp]
+name = "AI Desktop Proxy"
+base_url = "http://127.0.0.1:8879/v1"
+wire_api = "responses"
+env_key = "ADP_KEY"
+```
+
+Answers then come from the subscription's tool in one piece per step for Codex, and streamed for Claude Code. An
+agent's own extras that need the provider's servers (web search, image generation, prompt caching, reasoning
+summaries) are not available this way.
+
 ### Images
 
 `claude/…` and `codex/…` models also read images, sent the OpenAI way as `image_url` parts with a base64 `data:` URL
