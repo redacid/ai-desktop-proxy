@@ -99,7 +99,6 @@ export class SubscriptionApi extends EventEmitter {
         })
       }
     })
-    this.server.log.enabled = this.deps.prefs().logRequests
     this.server.on('change', () => this.emit('change'))
     this.deps.subscriptions.onChange = (finished) => {
       if (finished) this.infos = null
@@ -155,6 +154,8 @@ export class SubscriptionApi extends EventEmitter {
   async apply(): Promise<void> {
     const prefs = this.deps.prefs()
     if (!prefs.key) await this.deps.save({ ...prefs, key: newKey() })
+    // Here, not in the constructor: the settings are loaded only after that.
+    this.server.log.enabled = prefs.logRequests
     this.error = null
     if (!prefs.enabled) {
       await this.server.stop()

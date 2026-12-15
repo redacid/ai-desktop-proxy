@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { NO_TUNING } from '@shared/ipc'
-import { chooseModel, validateApiSettings } from './api'
+import type { ApiPrefs } from '../store'
+import { chooseModel, SubscriptionApi, validateApiSettings } from './api'
+import type { Subscriptions } from './logins'
 
 const sources = { claude: 'existing', codex: 'app', gemini: 'existing' } as const
 const tuning = { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } }
@@ -36,5 +38,17 @@ describe('chooseModel', () => {
     expect(chooseModel('gpt-6.2-sol', ['gpt-6-sol', 'gpt-6-luna'], 'gpt-6-luna')).toBe('gpt-6-luna')
     expect(chooseModel('gpt-6.2-sol', [], 'gpt-6-luna')).toBe('gpt-6.2-sol')
     expect(chooseModel('gpt-6.2-sol', ['gpt-6-sol'], '')).toBe('gpt-6.2-sol')
+  })
+})
+
+describe('SubscriptionApi request log', () => {
+  it('takes the setting when it applies the settings, which are loaded after it is made', async () => {
+    let prefs: ApiPrefs = { enabled: false, port: 8879, key: 'k', sources, tuning, jetbrains: false, logRequests: false }
+    const api = new SubscriptionApi({
+      prefs: () => prefs, save: async (p) => { prefs = p }, subscriptions: {} as Subscriptions, portOwner: async () => null
+    })
+    prefs = { ...prefs, logRequests: true }
+    await api.apply()
+    expect(api.server.log.enabled).toBe(true)
   })
 })

@@ -316,3 +316,11 @@ dialog.confirm h2 { margin: 0 0 8px; font-size: 16px; }
 dialog.confirm .detail { white-space: pre-wrap; overflow-wrap: anywhere; }
 dialog.confirm .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 .top-actions form { display: inline; }
+
+.log-view { display: flex; gap: 18px; font-size: 13px; color: var(--muted); }
+.log-view label { display: flex; align-items: center; gap: 6px; }
+.json .j-key { color: var(--accent); }
+.json .j-str { color: var(--ok); }
+.json .j-num { color: var(--degraded); }
+.json .j-lit { color: var(--down); }
+.json .j-punct, .json .j-plain { color: var(--muted); }

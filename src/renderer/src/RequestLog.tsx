@@ -1,19 +1,28 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ApiRequestEntry } from '@shared/ipc'
+import { bodyTokens } from './jsonview'
 
 const int = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
 const REFRESH_MS = 2000
 
-/** JSON pretty-printed when it parses (a cut body does not), else as it came. */
-function pretty(text: string): string {
-  try { return JSON.stringify(JSON.parse(text), null, 2) } catch { return text }
+/** How bodies are shown; kept in this browser's storage, as it changes only the view. */
+interface View { pretty: boolean; readable: boolean }
+const VIEW_KEY = 'requestLog.view'
+const DEFAULT_VIEW: View = { pretty: true, readable: true }
+
+function loadView(): View {
+  try { return { ...DEFAULT_VIEW, ...(JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as Partial<View>) } } catch { return DEFAULT_VIEW }
 }
 
-function Body({ title, text, chars }: { title: string; text: string; chars: number }): React.JSX.Element {
+function Body({ title, text, chars, view }: { title: string; text: string; chars: number; view: View }): React.JSX.Element {
+  // JSON (or events carrying JSON) formatted and coloured; anything else, such as a body cut at the limit, as it came.
+  const tokens = useMemo(() => (view.pretty ? bodyTokens(text, { readable: view.readable }) : null), [text, view.pretty, view.readable])
   return (
     <div className="msgs">
       <h3>{title} <small>{int.format(chars)} chars{chars > text.length ? `, first ${int.format(text.length)} shown` : ''}</small></h3>
-      <pre className="msg-body">{text ? pretty(text) : '—'}</pre>
+      <pre className="msg-body json">
+        {!text ? '—' : tokens ? tokens.map(([kind, t], i) => <span key={i} className={`j-${kind}`}>{t}</span>) : text}
+      </pre>
     </div>
   )
 }
@@ -24,7 +33,7 @@ function where(e: ApiRequestEntry): string {
   return `${e.subscription}${model ? ` / ${model}` : ''}${e.via ? ` (${e.via})` : ''}`
 }
 
-function Row({ e }: { e: ApiRequestEntry }): React.JSX.Element {
+function Row({ e, view }: { e: ApiRequestEntry; view: View }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const failed = e.status !== null && e.status >= 400
   return (
@@ -49,8 +58,8 @@ function Row({ e }: { e: ApiRequestEntry }): React.JSX.Element {
                 {e.toolCalls.length ? ` · called ${e.toolCalls.join(', ')}` : ''}
                 {e.finish ? ` · finish: ${e.finish}` : ''}
               </p>
-              <Body title="Request" text={e.request} chars={e.requestChars} />
-              <Body title="Response" text={e.response} chars={e.responseChars} />
+              <Body title="Request" text={e.request} chars={e.requestChars} view={view} />
+              <Body title="Response" text={e.response} chars={e.responseChars} view={view} />
             </div>
           </td>
         </tr>
@@ -63,6 +72,12 @@ function Row({ e }: { e: ApiRequestEntry }): React.JSX.Element {
 export function RequestLog({ on, locked, onToggle }: { on: boolean; locked: boolean; onToggle: (on: boolean) => void }): React.JSX.Element {
   const [entries, setEntries] = useState<ApiRequestEntry[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [view, setView] = useState<View>(loadView)
+  const changeView = (patch: Partial<View>): void => {
+    const next = { ...view, ...patch }
+    setView(next)
+    localStorage.setItem(VIEW_KEY, JSON.stringify(next))
+  }
 
   useEffect(() => {
     if (!on) { setEntries([]); return }
@@ -93,6 +108,14 @@ export function RequestLog({ on, locked, onToggle }: { on: boolean; locked: bool
       </p>
       {error && <p className="error-inline">{error}</p>}
       {on && (
+        <div className="log-view">
+          <label><input type="checkbox" checked={view.pretty} onChange={(e) => changeView({ pretty: e.target.checked })} /> Format and colour JSON</label>
+          <label title="Show the text inside JSON strings with real line breaks instead of \n escapes">
+            <input type="checkbox" checked={view.readable} disabled={!view.pretty} onChange={(e) => changeView({ readable: e.target.checked })} /> Text with line breaks
+          </label>
+        </div>
+      )}
+      {on && (
         <div className="recent">
           {entries.length === 0 ? <p className="detail">No requests in the last 10 minutes.</p> : (
             <div className="table-wrap">
@@ -100,7 +123,7 @@ export function RequestLog({ on, locked, onToggle }: { on: boolean; locked: bool
                 <thead>
                   <tr><th>Time</th><th>Client</th><th>Endpoint</th><th>Model asked</th><th>Answered by</th><th className="num">Status</th><th className="num">Time</th><th className="num">Tokens in / out</th></tr>
                 </thead>
-                <tbody>{entries.map((e) => <Row key={e.id} e={e} />)}</tbody>
+                <tbody>{entries.map((e) => <Row key={e.id} e={e} view={view} />)}</tbody>
               </table>
             </div>
           )}

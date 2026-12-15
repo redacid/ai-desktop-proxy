@@ -199,7 +199,10 @@ The request log (`api.logRequests`) starts an entry in `ApiServer.handle` for ev
 `/v1/openapi.json`, keyed by the response in a `WeakMap`: `read` keeps the body, `body` the model and stream flag,
 `target` the subscription, `serve` the functions, answer and tokens, and `res.write`/`res.end` are wrapped to keep
 what goes back and the status when the response closes. No header but User-Agent is kept, so never the key. The
-bridge's `/mcp/` calls are not logged. The renderer polls `api:requests` every 2 s while the switch is on.
+bridge's `/mcp/` calls are not logged. The renderer polls `api:requests` every 2 s while the switch is on. `jsonview.ts` turns a body into
+pretty-printed tokens (key, string, number, literal, punctuation) for colouring, per `data:` line for server-sent
+events, and returns null for anything that does not parse (a cut body), which is then shown as it came; the two
+view checkboxes live in the renderer's `localStorage` (`requestLog.view`), not in the app's settings.
 With functions, the tool also gets `bridgeNote` in its system prompt: it runs read-only in an empty folder, and
 without the note it took its own sandbox for the agent's and refused to write. The note names the tool's own folder, because Claude Code
 puts it into its instructions even with `--system-prompt`, and the model then wrote the agent's files there. A system prompt over 64 KiB goes to

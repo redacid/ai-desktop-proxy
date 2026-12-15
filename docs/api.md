@@ -241,6 +241,15 @@ answered it (after the default model from the API tab and the Codex fallback) an
 went through the proxy or direct, the status, how long it took and the tokens in and out. Click a row for the
 request body and what was sent back (for a streamed answer, the events as they went out). Bodies over 64 KiB are cut.
 
+Two checkboxes above the table change only how bodies look, and are remembered by the window:
+
+- **Format and colour JSON** (on by default) indents JSON and colours keys, strings, numbers and `true`/`false`/`null`;
+  each `data:` event of a streamed answer is formatted on its own. Off shows the bodies exactly as they came.
+- **Text with line breaks** (on by default) shows the text inside JSON strings, such as prompts and system
+  instructions, with real line breaks instead of `\n` escapes, indented under the line it starts on.
+
+A body cut at 64 KiB is no longer valid JSON and is shown as it came.
+
 The log is kept in memory only, for the last 10 minutes and at most 100 requests, and is never written to disk;
 turning the switch off forgets it. It is off by default, because the bodies hold your prompts, code and answers.
 Headers are not kept, so the API key never appears in it. Requests for the docs and the tools' own calls back to
