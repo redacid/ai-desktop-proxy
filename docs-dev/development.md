@@ -114,6 +114,22 @@ Today headroom is wired directly (`HeadroomBackend`, `HeadroomService`). A secon
 `CompressorBackend` interface (`health`, `stats`, `info`, `install`, `setup`, …) from those two, choosing the
 active one in settings, and passing its URL to the addon as `cdp_upstream`.
 
+## Changing the local API
+
+The API (`src/main/subscriptions/`) is described in three places, and a change to one is a change to all of them in
+the same commit:
+
+1. **The server.** Routes in `ApiServer.handle` (`server.ts`); request parsing and answer writing per format in
+   `server.ts` (chat completions), `anthropic.ts` (`/v1/messages`) and `responses.ts` (`/v1/responses`).
+2. **The OpenAPI spec** in `openapi.ts`: every path, its request and response schemas, its security scheme and
+   its tag. Swagger UI at `/docs` and the `openapi.json` that people import into Postman or generate clients from
+   are built from it, so an endpoint missing there does not exist for them. `server.test.ts` checks the list of
+   paths: add the new one there.
+3. **The user guide** `docs/api.md`: what the endpoint is for, how to call it, its limits and errors.
+
+Before committing, open `/docs` of a running build (or read `openapi.json`) and check the new endpoint is listed.
+0.2.16 shipped `/v1/messages` and `/v1/responses` without step 2, so Swagger UI did not show them.
+
 ## Conventions
 
 - TypeScript strict, no unused locals; no shell strings: run commands with argument arrays (`proxy/exec.ts`).
