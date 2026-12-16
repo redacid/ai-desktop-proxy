@@ -167,10 +167,10 @@ turn the switch off and on once:
   keeps in `~/.config/ai-desktop-proxy/jetbrains/codex`: this API as its only provider, the key, and the default
   model set for Codex on the API tab (or the first model your login offers). A model picked in the agent's menu that
   your login does not offer is replaced with that default.
-- **Claude Agent (AI Desktop Proxy)** runs `npx --yes @agentclientprotocol/claude-agent-acp` with this API's address
-  and key in its environment, and its own Claude Code settings folder `~/.config/ai-desktop-proxy/jetbrains/claude`,
-  so your `~/.claude` (and its login) does not get in the way. Its sessions and settings stay in that folder;
-  your global `CLAUDE.md`, skills and plugins are not loaded there.
+- **Claude Agent (AI Desktop Proxy)** uses the Claude profile selected on the API tab. Choose a profile signed in
+  with **Claude Subscription**, then open a new session of this agent and select **Auto**. The agent sends its
+  own subscription credential and the local gateway key separately. Its settings, skills and sessions follow
+  the selected profile. Profiles configured for another billing method should be switched to a subscription first.
 
 Pick them in AI Assistant's or AIR's agent menu; the IDE downloads them with npx the first time. They need the app running
 with the API on. The key is in each `acp.json` for Claude Agent, because it checks for one before it starts (so the app makes the files
@@ -184,6 +184,18 @@ Claude Agent on such a subscription.
 **Settings | AI | Air | Accounts**, add an **Anthropic API Key** account with the key from the API tab and, under
 **Advanced Options**, the **Base URL** `http://127.0.0.1:8879/v1`. **Test Connection** reads the model list, and
 the account then appears in the agent's account menu.
+
+**Optional API billing for built-in JetBrains agents.** Set `ADP_ANTHROPIC_API_KEY` to an Anthropic Console API key in the
+environment of AI Desktop Proxy and restart the app. Anyone with the local API key can then send native Claude
+requests billed to that Anthropic API account. Keep using the local key in the IDE. In AIR, select the Anthropic
+account configured above and a native Claude model ID (for example `claude-sonnet-4-6`). Start a new Claude
+Agent session and select Auto mode. For subscription billing, select **Claude Agent (AI Desktop Proxy)** instead.
+For built-in AI Assistant agents, this requires the IDE to actually send Anthropic Messages to the configured
+base URL. If the agent stays in Preparing and the API request log is empty, select the ACP entry.
+
+The gateway forwards Anthropic model discovery, Messages and token counts directly with its configured key.
+Native model requests skip the CLI and compressor. Server review requires an agent that sends the classifier
+request fields and an eligible Anthropic account. **Test Connection** checks discovery only.
 
 **Claude Code** on its own:
 
@@ -207,32 +219,24 @@ Answers then come from the subscription's tool in one piece per step for Codex, 
 agent's own extras that need the provider's servers (web search, image generation, prompt caching, reasoning
 summaries) are not available this way.
 
-#### Claude Code in auto mode
+#### Claude Code in Auto mode
 
-In [auto mode](https://code.claude.com/docs/en/permission-modes), a classifier checks actions such as shell
-commands and network requests before Claude Code runs them. Anthropic's servers normally run these checks as part of
-the session's own model requests. Through the local API they cannot: the API does not pass requests on to Anthropic
-but answers them by running the subscription's tool, so the request for the checks and their results never get
-through. Claude Code then shows:
+Claude Code 2.1.278 or newer can use [server-side classifier review](https://code.claude.com/docs/en/auto-mode-classifier-billing) through the local API. Sign in to Claude Code with your Claude account first. With the local API running, set `ADP_KEY` to the key shown in its API tab and start a new session:
 
-> We're changing auto mode to no longer charge for classifier requests in Claude Code. However, this session isn't
-> eligible because your requests go through 127.0.0.1:8879, which isn't compatible with this update.
+```bash
+env -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_API_KEY \
+  ANTHROPIC_BASE_URL=http://127.0.0.1:8879 \
+  ANTHROPIC_CUSTOM_HEADERS="x-adp-api-key: $ADP_KEY" \
+  claude --model claude-sonnet-4-6 --permission-mode auto
+```
 
-What this means:
+Remove any gateway credential overrides in your Claude Code settings for this session. If you previously set `CLAUDE_CODE_AUTO_MODE_SERVER=0` or `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1`, unset them before starting. In the new session, open `/status` and look for **Auto mode server: Enabled**. Anthropic controls availability by account and credential.
 
-- **Until January 15, 2027** auto mode keeps working. Press **Enter** at the notice: Claude Code makes the classifier
-  requests itself, they go through the API like any other request and count toward the subscription's limits.
-- **After that date** Claude Code stops making its own classifier requests. In sessions through the API, actions auto
-  mode would check either ask for your approval or do not run. To ask less often, allow the commands you trust with
-  `permissions.allow` rules in Claude Code's `settings.json`.
-- The API does not fake the server's verdicts: that would let auto mode run every action unchecked.
+For the native route, send the local key in `x-adp-api-key` on `POST /v1/messages` and `POST /v1/messages/count_tokens`. Use a native `claude-…` model ID. Claude Code sends its own login token in `Authorization`, so the request uses your Claude subscription. To use Anthropic API billing instead, set `ANTHROPIC_API_KEY` for the session so Claude Code sends an Anthropic `x-api-key`. The local gateway key belongs in `x-adp-api-key` in both cases. Use HTTPS if you reach the API from another machine.
 
-To keep the server's checks, run Claude Code against Anthropic directly, logged in with your own Pro, Max or Team
-plan, rather than through the API. Switching Claude Code on in the desktop app's Clients card (the
-[proxy route](user-guide.md)) keeps it on Anthropic: requests go there through mitmproxy and headroom instead of
-being answered by the API.
-See Anthropic's [auto mode classifier charges](https://code.claude.com/docs/en/auto-mode-classifier-billing) page for
-details.
+The native route sends the full JSON body to `api.anthropic.com`, including `safeguards`, and forwards `anthropic-beta` unchanged. Anthropic's HTTP status, JSON and stream events come back with the original tool-use IDs and `safeguard_results`. Anthropic returns the token count. This route skips the app's compression and model tuning. `GET /v1/models` also accepts the local key in `x-adp-api-key` and returns the app's usual model list.
+
+With no gateway-owned Anthropic key configured, sending the local key in the usual bearer or `x-api-key` header keeps the subscription CLI route. That route uses an estimated token count and cannot relay server-side classifier verdicts.
 
 ### Images
 

@@ -129,6 +129,10 @@ export class Subscriptions {
     return join(this.deps.root, id)
   }
 
+  claudeConfigDir(source: LoginSource): string {
+    return source === 'app' ? this.folder('claude') : this.env.CLAUDE_CONFIG_DIR || join(this.deps.home, '.claude')
+  }
+
   /** The environment a tool runs in for the chosen login. */
   async environment(id: SubscriptionId, source: LoginSource): Promise<NodeJS.ProcessEnv> {
     if (source === 'existing') return toolEnvironment(this.env, id, null)

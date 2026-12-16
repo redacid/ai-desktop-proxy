@@ -254,15 +254,31 @@ broken file does not keep the agents out of the other. Codex gets `CODEX_HOME=<u
 `config.toml` makes the API its only provider (`wire_api = "responses"`, key in `experimental_bearer_token`) with a
 real model name (`codex` alone gives Codex fallback model metadata, and it then believes it is read-only). Claude
 Agent checks for a key before it starts, so its entry carries `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN`, with
-`CLAUDE_CONFIG_DIR=<userData>/jetbrains/claude` (the user's `~/.claude` has an `apiKeyHelper` that would send another
-key). Each entry has `AI_DESKTOP_PROXY=1` in its environment: only marked entries are changed or removed.
-`SubscriptionApi.syncJetbrains` writes them while the API and the setting are on and removes them otherwise, after
-every save, start, stop and new key. Turning it on asks first, naming the npx commands.
+Claude Agent uses the selected Claude login profile. The ACP entry sets the local base URL and carries
+the gateway key in `ANTHROPIC_CUSTOM_HEADERS` so the SDK can send and refresh its own OAuth credential.
+The app does not copy the subscription token into either IDE configuration.
 
 Claude Code puts its working folder in its instructions even with `--system-prompt`, and with the caller's tools the
 model wrote the agent's files there; `bridgeNote` names that folder, and `callerFolder` reads the agent's working
 folder (Claude Code's `Primary working directory:`, Codex's `<cwd>`) so `ToolBridge` replaces the tool's folder in
 call arguments with it (or `.`). Newer Claude Code also sends `system` messages between the turns.
+
+### Native Anthropic Messages
+
+With `ADP_ANTHROPIC_API_KEY` configured, ordinary local authentication selects native forwarding for bare Claude model IDs and Anthropic-version model discovery. Explicit per-client upstream credentials take precedence.
+
+On the Messages and token-count routes, the local key in `x-adp-api-key` selects native forwarding for a
+`claude-…` model ID. After local Host and key checks, `anthropic-upstream.ts` opens a TLS connection to the
+fixed Anthropic API host. It sends the original body bytes, query string and `anthropic-*` headers along
+with the client's Claude login bearer token or Anthropic API key. The local key stays at the gateway.
+Credential headers are excluded from the request log. The request and response bodies follow the usual
+in-memory logging setting.
+
+The native route skips the subscription CLI, MCP bridge and compressor. It pipes the upstream body and
+preserves HTTP errors, SSE events and tool-use IDs so Claude Code can match each `safeguard_results` verdict
+to its action. A caller disconnect aborts the upstream request. A transport failure before response headers
+returns an Anthropic-formatted 502. Requests authenticated with the usual local bearer or `x-api-key`
+header use the existing subscription route.
 
 ## Client state machine
 

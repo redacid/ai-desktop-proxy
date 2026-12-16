@@ -139,6 +139,7 @@ the same commit:
 
 1. **The server.** Routes in `ApiServer.handle` (`server.ts`); request parsing and answer writing per format in
    `server.ts` (chat completions), `anthropic.ts` (`/v1/messages`) and `responses.ts` (`/v1/responses`).
+   `anthropic-upstream.ts` forwards native Messages and token-count requests. Its tests stub the upstream HTTPS request.
 2. **The OpenAPI spec** in `openapi.ts`: every path, its request and response schemas, its security scheme and
    its tag. Swagger UI at `/docs` and the `openapi.json` that people import into Postman or generate clients from
    are built from it, so an endpoint missing there does not exist for them. `server.test.ts` checks the list of
