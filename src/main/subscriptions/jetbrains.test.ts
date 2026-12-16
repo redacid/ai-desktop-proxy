@@ -7,7 +7,7 @@ import { ACP_NAMES, ACP_PACKAGES, JetbrainsAgents } from './jetbrains'
 
 let dir: string
 let agents: JetbrainsAgents
-const target = { base: 'http://127.0.0.1:8879', key: 'adp-key', codexModel: 'gpt-6-luna' }
+const target = { base: 'http://127.0.0.1:8879', key: 'adp-key', claudeConfigDir: '/selected/profile', codexModel: 'gpt-6-luna' }
 const file = (): string => join(dir, 'home', '.jetbrains', 'acp.json')
 const read = async (): Promise<Record<string, any>> => JSON.parse(await fs.readFile(file(), 'utf8'))
 
@@ -32,7 +32,8 @@ describe('JetbrainsAgents', () => {
     expect(codex.env.CODEX_HOME).toBe(join(dir, 'data', 'jetbrains', 'codex'))
     expect(JSON.stringify(codex)).not.toContain('adp-key')
     expect(written.agent_servers[ACP_NAMES.claude].env).toMatchObject({
-      CLAUDE_CONFIG_DIR: join(dir, 'data', 'jetbrains', 'claude'), ANTHROPIC_BASE_URL: 'http://127.0.0.1:8879', ANTHROPIC_AUTH_TOKEN: 'adp-key'
+      CLAUDE_CONFIG_DIR: '/selected/profile', ANTHROPIC_BASE_URL: 'http://127.0.0.1:8879', ANTHROPIC_AUTH_TOKEN: '',
+      ANTHROPIC_API_KEY: '', ANTHROPIC_CUSTOM_HEADERS: 'x-adp-api-key: adp-key'
     })
     const toml = parseToml(await fs.readFile(join(codex.env.CODEX_HOME, 'config.toml'), 'utf8')) as Record<string, any>
     expect(toml).toMatchObject({
@@ -50,7 +51,7 @@ describe('JetbrainsAgents', () => {
     await agents.apply(target)
     expect(Object.keys((await read()).agent_servers)).toEqual([ACP_NAMES.codex, ACP_NAMES.claude])
     await agents.apply({ ...target, key: 'new-key' })
-    expect((await read()).agent_servers[ACP_NAMES.claude].env.ANTHROPIC_AUTH_TOKEN).toBe('new-key')
+    expect((await read()).agent_servers[ACP_NAMES.claude].env.ANTHROPIC_CUSTOM_HEADERS).toBe('x-adp-api-key: new-key')
   })
 
   it('writes AIR\'s list too only while AIR is installed, and one broken file does not stop the other', async () => {

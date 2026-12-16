@@ -5,8 +5,9 @@ import type { ApiRequestEntry, SubscriptionId } from '@shared/ipc'
 import { CliError, MODEL_NAME, SUBSCRIPTION_IDS, type Answer, type ChatImage, type ChatTurn } from './cli'
 import { ToolBridge, callerFolder, type ClientTool, type ToolResult } from './bridge'
 import { anthropicWriter, countTokens, readAnthropic } from './anthropic'
+import { forwardAnthropic, NATIVE_GATEWAY_KEY_HEADER, type AnthropicAuth } from './anthropic-upstream'
 import { openApiSpec, swaggerPage } from './openapi'
-import { clip, RequestLog } from './requestlog'
+import { clip, noteRoute, RequestLog } from './requestlog'
 import { readResponses, responsesWriter } from './responses'
 import { FUNCTION_NAME, readImage, sendJson, startStream, type Part, type Writer } from './wire'
 
@@ -23,7 +24,7 @@ export { readImage }
 
 /** Room for a few images as base64 data URLs. */
 const MAX_BODY = 32 * 1024 * 1024
-/** One tool process per request; more wait their turn instead of starting dozens of them. */
+/** Bound active tool runs and native Anthropic requests. */
 const MAX_PARALLEL = 4
 
 /** Answers with the tool; `mcpUrl` is the bridge's MCP server with the caller's functions, for requests with `tools`. */
@@ -31,6 +32,8 @@ export type AnswerFn = (id: SubscriptionId, model: string, messages: ChatTurn[],
   signal: AbortSignal, mcpUrl?: string) => Promise<Answer>
 
 export interface ServerDeps {
+  /** Optional gateway-owned key for IDE agents with one credential field. */
+  anthropicApiKey?: string
   key: () => string
   answer: AnswerFn
   /** Model ids per subscription for /v1/models, e.g. "claude/sonnet". */
@@ -148,10 +151,17 @@ export function readMessages(body: ChatBody): ChatTurn[] | string {
   return turns
 }
 
-/** The key as a bearer token (OpenAI, Anthropic auth token) or in x-api-key (Anthropic API key). */
-function keyMatches(req: IncomingMessage, key: string): boolean {
-  const header = req.headers.authorization ?? (typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'] : '')
-  const given = Buffer.from(header.replace(/^Bearer\s+/i, ''))
+/** Native Anthropic requests carry the local key separately from the upstream credential. */
+function keyMatches(req: IncomingMessage, key: string, allowsNativeKey: boolean): boolean {
+  if (!key) return false
+  const nativeKeys = allowsNativeKey ? req.headersDistinct[NATIVE_GATEWAY_KEY_HEADER] : undefined
+  if (nativeKeys) return nativeKeys.length === 1 && sameKey(nativeKeys[0], key)
+  const header = req.headers.authorization ?? req.headers['x-api-key'] ?? ''
+  return typeof header === 'string' && sameKey(header.replace(/^Bearer\s+/i, ''), key)
+}
+
+function sameKey(value: string, key: string): boolean {
+  const given = Buffer.from(value)
   const wanted = Buffer.from(key)
   return given.length === wanted.length && timingSafeEqual(given, wanted)
 }
@@ -206,7 +216,7 @@ function captureResponse(res: ServerResponse, entry: ApiRequestEntry, started: n
   })
 }
 
-async function readBody(req: IncomingMessage): Promise<string> {
+async function readBody(req: IncomingMessage): Promise<Buffer> {
   let size = 0
   const chunks: Buffer[] = []
   for await (const chunk of req) {
@@ -214,7 +224,7 @@ async function readBody(req: IncomingMessage): Promise<string> {
     if (size > MAX_BODY) throw new Error('request body is too large')
     chunks.push(chunk as Buffer)
   }
-  return Buffer.concat(chunks).toString('utf8')
+  return Buffer.concat(chunks)
 }
 
 export class ApiServer extends EventEmitter {
@@ -297,7 +307,8 @@ export class ApiServer extends EventEmitter {
     // only requests addressed to this computer by name or address are served.
     const extra = this.deps.allowedHosts ?? []
     if (!hostAllowed(req.headers.host, this.port, extra)) return apiError(res, 421, 'Requests must be addressed to 127.0.0.1 or localhost', 'invalid_request_error', 'wrong_host')
-    const authorized = keyMatches(req, this.deps.key())
+    const messagesPath = path === '/v1/messages' || path === '/v1/messages/count_tokens'
+    const authorized = keyMatches(req, this.deps.key(), messagesPath || path === '/v1/models')
     // The description and its page hold no secrets: open without the key, so a browser can show them.
     if (req.method === 'GET' && (path === '' || path === '/docs')) {
       const page = swaggerPage('/openapi.json')
@@ -315,10 +326,13 @@ export class ApiServer extends EventEmitter {
     // The bridge's MCP endpoint for one tool process; its unguessable path is the key.
     if (path.startsWith('/mcp/')) return this.bridge.mcp(path.slice(5), req, res)
     if (!authorized) {
-      return apiError(res, 401, 'Missing or wrong API key: send the key from the API tab as "Authorization: Bearer <key>"', 'authentication_error', 'invalid_api_key')
+      return apiError(res, 401, 'Missing or wrong API key: send the key from the API tab as "Authorization: Bearer <key>" or in "x-adp-api-key" for native Anthropic requests', 'authentication_error', 'invalid_api_key')
     }
     try {
       if (req.method === 'GET' && path === '/v1/models') {
+        if (this.deps.anthropicApiKey && req.headers['anthropic-version'] && !req.headersDistinct[NATIVE_GATEWAY_KEY_HEADER]) {
+          return await this.nativeMessages(req, res, path, Buffer.alloc(0), { 'x-api-key': this.deps.anthropicApiKey }, '')
+        }
         const models = await this.deps.models()
         // An Anthropic client (JetBrains AIR's Anthropic account, Claude Code's gateway discovery) reads the
         // Models API's shape; every id routes, as parseModel takes "<subscription>/<model>".
@@ -331,10 +345,7 @@ export class ApiServer extends EventEmitter {
         return sendJson(res, 200, { object: 'list', data: models.map((m) => ({ id: m.id, object: 'model', created: 0, owned_by: m.owner })) })
       }
       if (req.method === 'POST' && path === '/v1/chat/completions') return await this.chat(req, res)
-      if (req.method === 'POST' && path === '/v1/messages') return await this.messages(req, res)
-      if (req.method === 'POST' && path === '/v1/messages/count_tokens') {
-        return sendJson(res, 200, { input_tokens: countTokens(JSON.parse(await this.read(req, res)) as object) })
-      }
+      if (req.method === 'POST' && messagesPath) return await this.messages(req, res, path)
       if (req.method === 'POST' && path === '/v1/responses') return await this.responses(req, res)
       apiError(res, 404, `No route for ${req.method} ${path}`, 'invalid_request_error', 'not_found')
     } catch (err) {
@@ -344,8 +355,9 @@ export class ApiServer extends EventEmitter {
   }
 
   private async chat(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const body = await this.body<ChatBody>(req, res)
-    if (!body) return
+    const parsed = await this.body<ChatBody>(req, res)
+    if (!parsed) return
+    const { body } = parsed
     const target = this.target(body.model, res)
     if (!target) return
     const messages = readMessages(body)
@@ -355,9 +367,29 @@ export class ApiServer extends EventEmitter {
     await this.serve(res, target, messages, tools, chatWriter(res, body.stream === true, body.model as string, !!body.stream_options?.include_usage))
   }
 
-  private async messages(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const body = await this.body<Record<string, unknown>>(req, res)
-    if (!body) return
+  private async messages(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
+    const parsed = await this.body<Record<string, unknown>>(req, res)
+    if (!parsed) return
+    const { body, raw } = parsed
+    const gatewayKey = req.headersDistinct[NATIVE_GATEWAY_KEY_HEADER]?.[0]
+    if (gatewayKey !== undefined) {
+      if (typeof body.model !== 'string' || !/^claude-[a-z0-9._-]+$/i.test(body.model)) {
+        return apiError(res, 400, 'Native Anthropic requests need a Claude API model ID, e.g. claude-sonnet-4-6')
+      }
+      const bearer = /^Bearer ([^\s,]+)$/i.exec(req.headers.authorization ?? '')
+      const apiKey = req.headersDistinct['x-api-key']
+      if (bearer && !sameKey(bearer[1], gatewayKey)) {
+        return this.nativeMessages(req, res, path, raw, { authorization: bearer[0] }, body.model)
+      }
+      if (apiKey?.length === 1 && /^[^\s,]+$/.test(apiKey[0]) && !sameKey(apiKey[0], gatewayKey)) {
+        return this.nativeMessages(req, res, path, raw, { 'x-api-key': apiKey[0] }, body.model)
+      }
+      return apiError(res, 401, 'Native Anthropic requests need a Claude login bearer token or an Anthropic x-api-key', 'authentication_error')
+    }
+    if (this.deps.anthropicApiKey && typeof body.model === 'string' && /^claude-[a-z0-9._-]+$/i.test(body.model)) {
+      return this.nativeMessages(req, res, path, raw, { 'x-api-key': this.deps.anthropicApiKey }, body.model)
+    }
+    if (path === '/v1/messages/count_tokens') return sendJson(res, 200, { input_tokens: countTokens(body) })
     const target = this.target(body.model, res)
     if (!target) return
     const read = readAnthropic(body)
@@ -365,9 +397,30 @@ export class ApiServer extends EventEmitter {
     await this.serve(res, target, read.messages, read.tools, anthropicWriter(res, body.stream === true, body.model as string))
   }
 
+  private async nativeMessages(req: IncomingMessage, res: ServerResponse, path: string, body: Buffer, auth: AnthropicAuth, model: string): Promise<void> {
+    noteRoute(model, 'direct')
+    await this.turn()
+    this.emit('change')
+    try {
+      if (res.destroyed) return
+      const status = await forwardAnthropic(req, res, path, body, auth)
+      if (status < 400) this.served++
+      this.lastError = status >= 400 ? `Anthropic API returned HTTP ${status}` : null
+    } catch {
+      if (!res.destroyed && !res.headersSent) {
+        this.lastError = 'Could not reach the Anthropic API'
+        anthropicWriter(res, false, model).fail(502, 'server_error', null, this.lastError)
+      }
+    } finally {
+      this.release()
+      this.emit('change')
+    }
+  }
+
   private async responses(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const body = await this.body<Record<string, unknown>>(req, res)
-    if (!body) return
+    const parsed = await this.body<Record<string, unknown>>(req, res)
+    if (!parsed) return
+    const { body } = parsed
     const target = this.target(body.model, res)
     if (!target) return
     const read = readResponses(body)
@@ -375,28 +428,23 @@ export class ApiServer extends EventEmitter {
     await this.serve(res, target, read.messages, read.tools, responsesWriter(res, body.stream === true, body.model as string, read.routes))
   }
 
-  private async body<T>(req: IncomingMessage, res: ServerResponse): Promise<T | null> {
+  private async body<T>(req: IncomingMessage, res: ServerResponse): Promise<{ body: T; raw: Buffer } | null> {
     try {
-      const body = JSON.parse(await this.read(req, res)) as unknown
+      const raw = await readBody(req)
+      const text = raw.toString('utf8')
+      const entry = logged.get(res)
+      if (entry) Object.assign(entry, { request: clip('', text), requestChars: text.length })
+      const body = JSON.parse(text) as unknown
       if (body && typeof body === 'object' && !Array.isArray(body)) {
-        const entry = logged.get(res)
         const { model, stream } = body as { model?: unknown; stream?: unknown }
         if (entry) Object.assign(entry, { model: typeof model === 'string' ? model : null, stream: stream === true })
-        return body as T
+        return { body: body as T, raw }
       }
       apiError(res, 400, 'body must be a JSON object')
     } catch (err) {
       apiError(res, 400, err instanceof SyntaxError ? 'body is not valid JSON' : (err as Error).message)
     }
     return null
-  }
-
-  /** The request body, kept in the log entry too. */
-  private async read(req: IncomingMessage, res: ServerResponse): Promise<string> {
-    const text = await readBody(req)
-    const entry = logged.get(res)
-    if (entry) Object.assign(entry, { request: clip('', text), requestChars: text.length })
-    return text
   }
 
   private target(model: unknown, res: ServerResponse): { id: SubscriptionId; model: string } | null {

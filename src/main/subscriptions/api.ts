@@ -77,6 +77,7 @@ export class SubscriptionApi extends EventEmitter {
     super()
     this.server = new ApiServer({
       key: () => this.deps.prefs().key,
+      anthropicApiKey: process.env.ADP_ANTHROPIC_API_KEY,
       version: deps.version,
       allowedHosts: deps.exposure?.allowedHosts,
       models: async () => (await this.subscriptionInfos()).flatMap((s) =>
@@ -182,7 +183,8 @@ export class SubscriptionApi extends EventEmitter {
     const prefs = this.deps.prefs()
     try {
       await jetbrains.apply(prefs.enabled && prefs.jetbrains
-        ? { base: `http://127.0.0.1:${prefs.port}`, key: prefs.key, codexModel: prefs.tuning.codex.model || (await this.defaultModel('codex')) }
+        ? { base: `http://127.0.0.1:${prefs.port}`, key: prefs.key,
+            claudeConfigDir: this.deps.subscriptions.claudeConfigDir(prefs.sources.claude), codexModel: prefs.tuning.codex.model || (await this.defaultModel('codex')) }
         : null)
       this.jetbrainsError = null
     } catch (err) {

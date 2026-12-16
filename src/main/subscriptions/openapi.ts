@@ -3,6 +3,8 @@
  * (they hold no secrets); "Try it out" in Swagger UI asks for the key through its Authorize button.
  */
 
+import { NATIVE_GATEWAY_KEY_HEADER } from './anthropic-upstream'
+
 /** Swagger UI from jsDelivr, pinned and checked with Subresource Integrity, so the app ships no copy of it. */
 const SWAGGER_UI = 'https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.17.14'
 const SWAGGER_CSS_SRI = 'sha384-wxLW6kwyHktdDGr6Pv1zgm/VGJh99lfUbzSn6HNHBENZlCN7W602k9VkGdxuFvPn'
@@ -18,6 +20,17 @@ const agentErrors = {
   502: { ...error, description: 'The tool failed' }
 }
 
+const anthropicHeaders = [
+  { name: 'anthropic-beta', in: 'header', schema: { type: 'string' }, description: 'Forwarded unchanged in native mode, including the Auto mode capability.' },
+  { name: 'anthropic-version', in: 'header', schema: { type: 'string' }, description: 'Forwarded in native mode. Defaults to 2023-06-01.' }
+]
+
+const nativeAnthropic = 'A gateway configured with ADP_ANTHROPIC_API_KEY also forwards native Claude model requests with ordinary local authentication. With the local key in `x-adp-api-key` and a native `claude-…` model ID, the full JSON request goes directly to Anthropic. '
+  + 'Claude Code supplies its own Claude login bearer token or Anthropic API key. '
+  + 'Anthropic response bodies, statuses and streaming events are relayed, including `safeguard_results` and tool-use IDs.'
+
+const upstreamError = { description: 'Native mode can return other Anthropic statuses with their original error bodies.' }
+
 /** The spec, with the models the API accepts right now as the `model` field's examples. */
 export function openApiSpec(baseUrl: string, version: string, models: string[]): object {
   const example = models.find((m) => m.startsWith('claude/')) ?? models[0] ?? 'claude/sonnet'
@@ -26,7 +39,7 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
     info: {
       title: 'AI Desktop Proxy local API',
       version,
-      description: 'OpenAI-compatible API on this computer. Each request is answered by a subscription\'s own command-line tool '
+      description: 'OpenAI-compatible API on this computer. By default, requests are answered by a subscription\'s own command-line tool '
         + '(Claude Code, Codex CLI, Gemini CLI) with the account it is logged in with. '
         + 'Function calling (`tools`) and images (`image_url` parts with base64 `data:` URLs) work with `claude` and `codex` models; '
         + 'audio and files are refused. '
@@ -42,12 +55,13 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
     paths: {
       '/models': {
         get: {
+          security: [{ bearer: [] }, { apiKey: [] }, { nativeGatewayKey: [] }],
           operationId: 'listModels',
+          parameters: [{ name: 'anthropic-version', in: 'header', schema: { type: 'string' }, description: 'With a configured gateway Anthropic key and ordinary local authentication, returns the upstream model list.' }],
           tags: ['OpenAI-compatible'],
           summary: 'Models of the installed, logged-in subscriptions',
           description: 'With an `anthropic-version` header the list has the Anthropic Models API shape (`AnthropicModelList`); '
             + 'every id there works as the `model` of POST /messages.',
-          parameters: [{ name: 'anthropic-version', in: 'header', required: false, schema: { type: 'string' }, description: 'Sent by Anthropic clients; selects the Anthropic shape' }],
           responses: {
             200: {
               description: 'Models',
@@ -104,8 +118,9 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
             + '(`claude-sonnet-4-6`). `tools` are the client\'s tools: a call comes back as a `tool_use` block with `stop_reason: "tool_use"`, '
             + 'and the next request\'s `tool_result` blocks continue the same tool process. With `stream: true` the answer is Anthropic\'s '
             + 'event stream (`message_start`, `content_block_*`, `message_delta`, `message_stop`). The provider\'s server tools '
-            + '(web search and the like), thinking and cache settings are ignored.',
-          security: [{ bearer: [] }, { apiKey: [] }],
+            + '(web search and the like), thinking and cache settings are ignored on the subscription route. ' + nativeAnthropic,
+          parameters: anthropicHeaders,
+          security: [{ bearer: [] }, { apiKey: [] }, { nativeGatewayKey: [], bearer: [] }, { nativeGatewayKey: [], apiKey: [] }],
           requestBody: {
             required: true,
             content: {
@@ -123,7 +138,8 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
                 'text/event-stream': { schema: { type: 'string', description: 'Anthropic events: `event: <type>` and `data: <JSON>`' } }
               }
             },
-            ...agentErrors
+            ...agentErrors,
+            default: upstreamError
           }
         }
       },
@@ -131,13 +147,17 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
         post: {
           operationId: 'countMessageTokens',
           tags: ['Coding agents'],
-          summary: 'Estimate the input tokens of a Messages request',
-          description: 'A rough count (about four characters a token): the tools do not report one before answering.',
-          security: [{ bearer: [] }, { apiKey: [] }],
+          summary: 'Count the input tokens of a Messages request',
+          description: 'The subscription route estimates about four characters a token. ' + nativeAnthropic,
+          parameters: anthropicHeaders,
+          security: [{ bearer: [] }, { apiKey: [] }, { nativeGatewayKey: [], bearer: [] }, { nativeGatewayKey: [], apiKey: [] }],
           requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/MessagesRequest' } } } },
           responses: {
             200: { description: 'The estimate', content: { 'application/json': { schema: { type: 'object', required: ['input_tokens'], properties: { input_tokens: { type: 'integer' } } } } } },
-            401: error
+            400: error,
+            401: error,
+            502: { description: 'Could not reach the Anthropic API' },
+            default: upstreamError
           }
         }
       },
@@ -177,8 +197,9 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
     },
     components: {
       securitySchemes: {
-        bearer: { type: 'http', scheme: 'bearer', description: 'The key from the API tab of AI Desktop Proxy' },
-        apiKey: { type: 'apiKey', in: 'header', name: 'x-api-key', description: 'The same key, as Anthropic clients send it' }
+        bearer: { type: 'http', scheme: 'bearer', description: 'Local API key, or the Claude login token when used with x-adp-api-key' },
+        apiKey: { type: 'apiKey', in: 'header', name: 'x-api-key', description: 'Local API key, or the Anthropic API key when used with x-adp-api-key' },
+        nativeGatewayKey: { type: 'apiKey', in: 'header', name: NATIVE_GATEWAY_KEY_HEADER, description: 'Local API key for native Anthropic forwarding' }
       },
       responses: {
         Error: { description: 'Error', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } }
@@ -213,7 +234,8 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
             },
             tool_choice: { type: 'object', description: '`{"type": "none"}` offers no tools; other choices are left to the model' },
             stream: { type: 'boolean', default: false },
-            max_tokens: { type: 'integer', description: 'Accepted and ignored' }
+            max_tokens: { type: 'integer', description: 'Used by Anthropic in native mode and ignored by the subscription route' },
+            safeguards: { description: 'Claude Code classifier request data, forwarded unchanged in native mode' }
           }
         },
         MessagesResponse: {
@@ -228,6 +250,7 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
               items: { type: 'object', properties: { type: { type: 'string', enum: ['text', 'tool_use'] }, text: { type: 'string' }, id: { type: 'string' }, name: { type: 'string' }, input: { type: 'object' } } }
             },
             stop_reason: { type: 'string', enum: ['end_turn', 'max_tokens', 'tool_use'] },
+            safeguard_results: { description: 'Classifier verdicts from Anthropic in native mode' },
             usage: { type: 'object', properties: { input_tokens: { type: 'integer' }, output_tokens: { type: 'integer' } } }
           }
         },

@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { NATIVE_GATEWAY_KEY_HEADER } from './anthropic-upstream'
 import { writeJsonAtomic, writeTextAtomic } from '../fsutil'
 
 /**
@@ -28,6 +29,7 @@ export interface JetbrainsTarget {
   base: string
   key: string
   /** Model Codex asks for ('' leaves Codex's default, which a ChatGPT login may not have). */
+  claudeConfigDir: string
   codexModel: string
 }
 
@@ -57,14 +59,16 @@ export class JetbrainsAgents {
     let servers: Json = {}
     if (target) {
       const codexHome = join(this.o.root, 'codex')
-      const claudeDir = join(this.o.root, 'claude')
-      await fs.mkdir(claudeDir, { recursive: true, mode: 0o700 })
       await writeTextAtomic(join(codexHome, 'config.toml'), codexConfig(target))
       servers = {
         [ACP_NAMES.codex]: { command: 'npx', args: ['--yes', ACP_PACKAGES.codex], env: { CODEX_HOME: codexHome, [MARK]: '1' } },
         [ACP_NAMES.claude]: {
           command: 'npx', args: ['--yes', ACP_PACKAGES.claude],
-          env: { CLAUDE_CONFIG_DIR: claudeDir, ANTHROPIC_BASE_URL: target.base, ANTHROPIC_AUTH_TOKEN: target.key, ANTHROPIC_API_KEY: '', [MARK]: '1' }
+          env: {
+            CLAUDE_CONFIG_DIR: target.claudeConfigDir, ANTHROPIC_BASE_URL: target.base,
+            ANTHROPIC_CUSTOM_HEADERS: `${NATIVE_GATEWAY_KEY_HEADER}: ${target.key}`,
+            ANTHROPIC_AUTH_TOKEN: '', ANTHROPIC_API_KEY: '', [MARK]: '1'
+          }
         }
       }
     }

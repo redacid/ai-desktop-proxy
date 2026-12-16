@@ -52,7 +52,7 @@ export const SUBSCRIPTIONS: Record<SubscriptionId, {
 
 /** With one of these set a tool bills the API instead of the subscription it is logged in with. */
 export const API_KEY_VARIABLES = [
-  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY',
+  'ADP_ANTHROPIC_API_KEY', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY',
   // A tool started from inside a Claude Code session would otherwise think it is nested.
   'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT'
 ]
