@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.22 — 2026-12-16
+
+Changes since 0.2.21.
+
+- Document Claude Code auto mode limits through the local API and clarify server build updates; add minikube deployment and smoke-test targets; hide desktop update controls in the server interface (6adb1e0)
+
 ## 0.2.21 — 2026-12-15
 
 Changes since 0.2.20.
