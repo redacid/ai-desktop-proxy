@@ -11,3 +11,4 @@ site/
 .venv-docs/
 .server-home/
 .minikube-image
+/reports/

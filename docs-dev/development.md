@@ -149,6 +149,12 @@ the same commit:
 Before committing, open `/docs` of a running build (or read `openapi.json`) and check the new endpoint is listed.
 0.2.16 shipped `/v1/messages` and `/v1/responses` without step 2, so Swagger UI did not show them.
 
+## Review reports
+
+Save each completed review as a Markdown file in the repository's [reports/](../reports/) directory.
+Use `<version>-<YYYY-MM-DD>-<review-type>.md` with the version reviewed, the date of the review, and its type,
+for example [0.2.23-2026-12-16-bugbot.md](../reports/0.2.23-2026-12-16-bugbot.md).
+
 ## Conventions
 
 - TypeScript strict, no unused locals; no shell strings: run commands with argument arrays (`proxy/exec.ts`).

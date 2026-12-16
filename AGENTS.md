@@ -20,6 +20,7 @@ make run       # build and start the app (needs a display)
 
 ## Rules
 
+- Save each review report as Markdown in [reports/](reports/). Follow the [review report naming convention](docs-dev/development.md#review-reports).
 - **Documentation is part of the change.** Any feature, behaviour change, new setting, new file the app writes,
   or new make target updates `docs/` for users and `docs-dev/` for internals (and the README status) in the same commit. Documentation is in English.
 - **The local API has three descriptions that must agree.** Any new or changed endpoint, request field or answer
