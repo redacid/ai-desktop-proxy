@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.23 — 2026-12-16
+
+Changes since 0.2.22.
+
+- Add native Anthropic forwarding for Claude Auto mode (#25) (b5cf99d)
+
 ## 0.2.22 — 2026-12-16
 
 Changes since 0.2.21.
