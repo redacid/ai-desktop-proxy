@@ -18,6 +18,8 @@ Linux, Node.js 22+, npm, Python 3 (addon tests). `make` with no target lists eve
 | `make run-server` | Build, then start the server build on 127.0.0.1:8080 with `HOME=.server-home/` (set `ADP_WEB_PASSWORD`) |
 | `make image` | Build the container image (`IMAGE=…` to rename) |
 | `make chart-lint` | `helm lint --strict` and `helm template` for `charts/ai-desktop-proxy` |
+| `make minikube-check` | Build the image, load it into minikube, install the chart and smoke-test it (see below) |
+| `make minikube-forward`, `minikube-logs`, `minikube-clean` | Reach the minikube release on 127.0.0.1:8080/8879, follow its logs, remove it |
 | `make icons` | Regenerate every icon (SVG sources and PNGs) from `scripts/icons.mjs` |
 | `make clean`, `make distclean` | Remove `out/` and `dist/`; also `node_modules` |
 
@@ -95,6 +97,22 @@ browser, or with `curl` against `/login` and `/rpc/<channel>` (JSON array of arg
 image into kind (`kind load docker-image`), install the chart with `image.pullPolicy=Never`, and reach the ingresses
 through a port-forward to the controller with the right `Host` header. kind copies `HTTPS_PROXY` from the shell into
 its node: create the cluster with the proxy variables unset when they point at this app's proxy on 127.0.0.1.
+
+### The chart in minikube
+
+`make minikube-check` runs the whole loop against a local minikube (`MINIKUBE_PROFILE`, default `minikube`):
+
+| Target | What |
+|---|---|
+| `minikube-start` | Starts the profile unless it runs, with the shell's proxy variables unset (minikube copies them into its node) |
+| `minikube-image` | `make image`, tags it `dev-<image id>` and `minikube image load`s it; the reference goes to `.minikube-image` |
+| `minikube-deploy` | `chart-lint`, then `helm upgrade --install` into `MINIKUBE_NAMESPACE` (default `ai-dev`) as `MINIKUBE_RELEASE` (default `adp`) with `image.pullPolicy=Never`, a 1Gi volume, `--wait` |
+| `minikube-test` | `scripts/minikube-smoke.sh`: port-forwards both Services and checks `/healthz`, the redirect to `/login`, `421` for a foreign `Host` on the interface and the API, a wrong and a right password (from the chart's Secret), and `401` from the API without a key |
+| `minikube-forward` | Prints the password and forwards the interface to 127.0.0.1:8080 and the API to 127.0.0.1:8879 |
+| `minikube-logs`, `minikube-clean` | Follow the pod's logs; uninstall and delete the namespace, with the volume the chart keeps |
+
+The content tag makes every rebuilt image a new pod spec, so an upgrade always rolls the pod. Pass extra chart
+values with `HELM_ARGS`, e.g. `make minikube-deploy HELM_ARGS='--set web.auth.password=a-long-password'`.
 
 ## Adding a client (Cursor, …)
 

@@ -397,8 +397,9 @@ export function App(): React.JSX.Element {
           <button onClick={() => setError(null)} aria-label="Dismiss">×</button>
         </div>
       )}
-      {tab !== 'settings' && <AppUpdates state={appUpdate} />}
-      {tab === 'settings' && <AppUpdates state={appUpdate} settings />}
+      {/* The server build is updated by replacing its image, so it has no in-app updates to show. */}
+      {window.api.platform === 'desktop' && tab !== 'settings' && <AppUpdates state={appUpdate} />}
+      {window.api.platform === 'desktop' && tab === 'settings' && <AppUpdates state={appUpdate} settings />}
       {tab === 'settings' && (
         <SettingsPanel onSaved={setStatus} headroomExternal={status.compressorInfo?.managed === 'external'} />
       )}

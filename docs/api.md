@@ -207,6 +207,33 @@ Answers then come from the subscription's tool in one piece per step for Codex, 
 agent's own extras that need the provider's servers (web search, image generation, prompt caching, reasoning
 summaries) are not available this way.
 
+#### Claude Code in auto mode
+
+In [auto mode](https://code.claude.com/docs/en/permission-modes), a classifier checks actions such as shell
+commands and network requests before Claude Code runs them. Anthropic's servers normally run these checks as part of
+the session's own model requests. Through the local API they cannot: the API does not pass requests on to Anthropic
+but answers them by running the subscription's tool, so the request for the checks and their results never get
+through. Claude Code then shows:
+
+> We're changing auto mode to no longer charge for classifier requests in Claude Code. However, this session isn't
+> eligible because your requests go through 127.0.0.1:8879, which isn't compatible with this update.
+
+What this means:
+
+- **Until January 15, 2027** auto mode keeps working. Press **Enter** at the notice: Claude Code makes the classifier
+  requests itself, they go through the API like any other request and count toward the subscription's limits.
+- **After that date** Claude Code stops making its own classifier requests. In sessions through the API, actions auto
+  mode would check either ask for your approval or do not run. To ask less often, allow the commands you trust with
+  `permissions.allow` rules in Claude Code's `settings.json`.
+- The API does not fake the server's verdicts: that would let auto mode run every action unchecked.
+
+To keep the server's checks, run Claude Code against Anthropic directly, logged in with your own Pro, Max or Team
+plan, rather than through the API. Switching Claude Code on in the desktop app's Clients card (the
+[proxy route](user-guide.md)) keeps it on Anthropic: requests go there through mitmproxy and headroom instead of
+being answered by the API.
+See Anthropic's [auto mode classifier charges](https://code.claude.com/docs/en/auto-mode-classifier-billing) page for
+details.
+
 ### Images
 
 `claude/…` and `codex/…` models also read images, sent the OpenAI way as `image_url` parts with a base64 `data:` URL

@@ -5,6 +5,8 @@ import type { AppUpdateState } from '@shared/ipc'
 export function useAppUpdates(): AppUpdateState | null {
   const [state, setState] = useState<AppUpdateState | null>(null)
   useEffect(() => {
+    // Only the desktop app updates itself; the server build has nothing to ask for.
+    if (window.api.platform !== 'desktop') return
     const off = window.api.onUpdate(setState)
     void window.api.getUpdate().then(setState).catch(() => {})
     return off

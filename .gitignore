@@ -10,3 +10,4 @@ __pycache__/
 site/
 .venv-docs/
 .server-home/
+.minikube-image

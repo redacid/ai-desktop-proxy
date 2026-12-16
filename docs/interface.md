@@ -103,7 +103,8 @@ Kept in memory only; see [Request log](api.md#request-log).
 [![Settings tab: application update preferences and the proxy, Codex and headroom connection settings](images/settings.png)](images/settings.png)
 
 - **App updates** shows the running app version, last check, and automatic-check/download switches. A downloaded
-  release offers **Update and restart**. Development/unpacked builds disable installation.
+  release offers **Update and restart**. Development/unpacked builds disable installation. The server build's web
+  interface has no App updates section: it is updated by moving to a newer image.
 - **Proxy port**, **Codex port** and **headroom URL** describe the local request path. Saving a port change updates
   client routing and restarts the managed proxy.
 - **Check interval** and **Restore proxy settings** control periodic client configuration checks and repair.

@@ -23,7 +23,7 @@ API key, the subscriptions' logins, mitmproxy's certificate and the installed mi
 means logging in again and getting a new API key.
 
 The image is `ghcr.io/redacid/ai-desktop-proxy:<version>` (and `:latest`), published with every release.
-Update by moving to a newer image; the in-app updater is off in the container.
+Update by moving to a newer image; the web interface has no App updates section, since the app lives in the image, not on the volume.
 
 ## Install with Helm
 
@@ -171,5 +171,7 @@ docker run -d --name ai-desktop-proxy -p 127.0.0.1:8080:8080 -p 127.0.0.1:8879:8
 - One pod only: the volume is written by one app at a time.
 - The Tools tab, routing the client configs of Claude Code and Codex, start at login and app updates are desktop features and are
   not in the container.
+- Claude Code in auto mode cannot get Anthropic's server-side action checks through the API; see
+  [Claude Code in auto mode](api.md#claude-code-in-auto-mode).
 - Gemini CLI's login is interactive and may change with new Gemini CLI versions; Claude Code and Codex logins work
   the same as on the desktop.
