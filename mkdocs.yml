@@ -19,6 +19,8 @@ nav:
   - Local API: api.md
   - Kubernetes and containers: kubernetes.md
 theme:
+  custom_dir: docs-theme
+  locale: en
   name: mkdocs
   color_mode: auto
   nav_style: primary
@@ -28,3 +30,25 @@ markdown_extensions:
   - admonition
   - toc:
       permalink: true
+      slugify: !!python/name:markdown.extensions.toc.slugify_unicode
+plugins:
+  - search
+  - i18n:
+      docs_structure: suffix
+      languages:
+        - locale: en
+          name: English
+          default: true
+          build: true
+        - locale: uk
+          name: Українська
+          build: true
+          site_description: Як встановити, налаштувати й використовувати AI Desktop Proxy у Linux.
+          nav_translations:
+            Home: Головна
+            Install and update: Встановлення й оновлення
+            Interface tour: Інтерфейс
+            User guide: Посібник
+            Tools: Інструменти
+            Local API: Локальний API
+            Kubernetes and containers: Kubernetes і контейнери

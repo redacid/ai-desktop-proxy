@@ -1,6 +1,6 @@
 # Interface tour
 
-The four tabs separate daily monitoring from configuration. The dot next to the application title and on
+The six tabs separate daily monitoring from configuration. The dot next to the application title and on
 **Overview** reports overall health: green is healthy, amber needs attention, red means a component is down,
 and grey means it has not been checked. **Check now** checks everything immediately, shows each step while it runs
 and what it found when it finishes.
@@ -82,11 +82,15 @@ See [Tools](tools.md) for what each tool does and what its buttons change.
 | Login | **Your own login** (what the tool uses for you) or **The app's login** (a separate account) |
 | Log in / Log out | For the app's login: a link to open and, for Claude and Gemini, a code to paste back |
 | Install | Installs a missing tool with npm into `~/.local` after a confirmation |
-| Model settings | Default model and reasoning level for each subscription; for Codex also verbosity and Fast. Used for every API request; see [Model settings](api.md#model-settings) |
+| Model settings | Default model and reasoning level for each subscription; for Codex also verbosity and Fast. Used for CLI requests; see [Model settings](api.md#model-settings) |
 
 See [Local API](api.md) for the models, the limits and examples.
 
 ## Requests: what goes through the API
+
+[![Requests showing a streamed Claude reply and a model list](images/requests.png)](images/requests.png)
+
+For native Claude streams, **Answered by** shows the direct route and the reported model. A dash means the field is unavailable. Listing models uses no inference tokens. Counting tokens returns only the input count.
 
 | Control | Meaning |
 |---|---|

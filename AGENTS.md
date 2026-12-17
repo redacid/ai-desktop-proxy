@@ -35,7 +35,8 @@ make run       # build and start the app (needs a display)
 - Tests must not touch the real home directory, systemd or network: use temp dirs and injected runners as the
   existing tests do. Add tests next to the code (`*.test.ts`).
 - `legacy/` is the old shell version, kept for reference; do not extend it.
-- Work on the `feat/electron-app` branch; do not open pull requests unless the repository owner asks.
+- Start new work on a fresh branch from the latest `origin/main`. Do not reuse merged branches.
+  Open pull requests only when the repository owner asks.
 - Commit messages: imperative subject under ~70 characters, body explaining why.
 
 ## Environment notes

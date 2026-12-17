@@ -33,6 +33,8 @@ The script downloads the latest release, checks its checksum and installs it wit
 4. Open **Savings** to see what headroom compresses, **Tools** to add optional tools, and **Settings** for ports,
    headroom options, start at login and app updates.
 
+For IDE agents, open **API** to choose a subscription and enable **JetBrains agents**. Use **Requests** to check the model and token counts. [Set up Claude Agent or Codex](api.md#coding-agents-claude-code-codex-jetbrains-ai-assistant-and-air).
+
 ## Documentation
 
 - [Install and update](install.md): requirements, installation, app updates, uninstalling.
