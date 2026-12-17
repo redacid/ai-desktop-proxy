@@ -13,7 +13,7 @@ route (Claude Code and Codex on your own computer keep using the desktop app).
 
 | Part | Where | Notes |
 |---|---|---|
-| Web interface | port 8080 | The app's tabs: Overview, Savings, API, Settings. Needs a sign-in (below) |
+| Web interface | port 8080 | The app's tabs: Overview, Savings, API, Requests, Settings. Needs a sign-in (below) |
 | Local API | port 8879 | OpenAI-compatible, bearer key from the API tab |
 | Claude Code, Codex CLI, Gemini CLI | in the image | The programs the API runs for each request |
 | mitmproxy and headroom | installed from the Overview tab | Optional; installed into the data volume, so they survive restarts |
@@ -171,7 +171,7 @@ docker run -d --name ai-desktop-proxy -p 127.0.0.1:8080:8080 -p 127.0.0.1:8879:8
 - One pod only: the volume is written by one app at a time.
 - The Tools tab, routing the client configs of Claude Code and Codex, start at login and app updates are desktop features and are
   not in the container.
-- Claude Code in auto mode cannot get Anthropic's server-side action checks through the API; see
+- The CLI route cannot relay Auto mode checks. Use the native Claude route with eligible credentials; see
   [Claude Code in auto mode](api.md#claude-code-in-auto-mode).
 - Gemini CLI's login is interactive and may change with new Gemini CLI versions; Claude Code and Codex logins work
   the same as on the desktop.

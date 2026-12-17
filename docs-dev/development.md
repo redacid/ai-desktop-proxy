@@ -270,6 +270,10 @@ Documentation has two audiences and two directories:
 `mkdocs.yml` provides navigation; `docs/index.md` is the homepage and `docs/interface.md` is the illustrated tab
 tour. Screenshots are committed in `docs/images/`, so a site build requires no running app or browser.
 
+Keep each English `docs/name.md` paired with `docs/name.uk.md`. Link to the matching language in Markdown and reuse `docs/images/`. Add new titles to `nav` and `nav_translations` in `mkdocs.yml`. The i18n plugin keeps English URLs unchanged and publishes Ukrainian under `/uk/`. Check the language link in `docs-theme/main.html` in both directions on a nested page.
+
+The Ukrainian theme uses Babel for interface strings and `docs/search-uk.js` for substring search over Ukrainian sections in the shared MkDocs index. Test a Cyrillic query such as `встановлення` when upgrading MkDocs.
+
 ### Build and preview
 
 ```bash
@@ -292,7 +296,7 @@ make docs-screenshots
 
 The screenshot script reuses Playwright's local/global installation like `scripts/icons.mjs`; a custom installation
 can be passed with `PLAYWRIGHT_MODULE=/absolute/path/to/playwright`. It loads the production renderer, supplies
-`scripts/docs-fixture.mjs` through a read-only mock API and captures Overview, Savings, Tools and Settings at a fixed
+`scripts/docs-fixture.mjs` through a read-only mock API and captures Overview, Savings, Tools, API, Requests and Settings at a fixed
 viewport, locale and timezone. It checks for renderer errors and horizontal overflow. No real home files, provider
 requests or systemd services are accessed. Screenshots show sample figures and tool versions, not current releases.
 Commit the regenerated PNG files with any relevant tour updates.

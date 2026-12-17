@@ -75,7 +75,7 @@ installed by 0.2.12 and newer restart the app so that this does not happen again
 
 ## Uninstalling
 
-1. Turn off Claude Code and Codex on the Clients card. This removes exactly the settings the app wrote.
+1. Turn off Claude Code and Codex on Overview and disable **JetBrains agents** on the API tab. This removes exactly the settings the app wrote.
 2. **Remove** the Proxy and the Compressor services on their cards.
 3. Optionally, on the **Tools** tab, use **Remove from system** for the tools you no longer need.
 4. Uninstall the package: `sudo apt remove ai-desktop-proxy`, `sudo dnf remove ai-desktop-proxy` or

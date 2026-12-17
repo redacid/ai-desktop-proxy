@@ -1,5 +1,7 @@
+import { createRequire } from 'node:module'
+
 // Public demo data for documentation screenshots. No local client configs or live API calls.
-const checkedAt = '2026-11-01T10:00:00Z'
+const checkedAt = '2026-12-17T10:00:00Z'
 const healthy = (detail) => ({ health: 'ok', detail })
 const totals = { requests: 1248, tokensSaved: 3420800, totalInputTokens: 7900000, compressionSavingsUsd: 12.38, cacheSavingsUsd: 46.2, totalInputCostUsd: 95.4 }
 export const fixture = {
@@ -16,7 +18,7 @@ export const fixture = {
       enabled: true, state: 'applied', detail: `routed through http://127.0.0.1:${id === 'codex' ? '8878/v1' : '8877'}`, checkedAt })),
     stats: { lifetime: totals, session: { ...totals, requests: 86, tokensSaved: 248000, startedAt: checkedAt, lastActivityAt: checkedAt },
       daily: [100, 160, 135, 220, 190, 280, 240, 310, 290, 350, 320, 440, 380, 460].map((v, i) => ({
-        day: `2026-10-${String(18 + i).padStart(2, '0')}`, tokensSaved: v * 1000, compressionSavingsUsd: v / 200 })),
+        day: `2026-12-${String(3 + i).padStart(2, '0')}`, tokensSaved: v * 1000, compressionSavingsUsd: v / 200 })),
       generatedAt: checkedAt, messagesLogged: true,
       recent: ['claude-opus-4-1', 'gpt-5'].map((model, i) => ({ id: `demo-${i}`, timestamp: checkedAt, provider: i ? 'openai' : 'anthropic', model,
         inputTokensOriginal: 24000, inputTokensOptimized: 15800, tokensSaved: 8200, savingsPercent: 34.2,
@@ -28,7 +30,7 @@ export const fixture = {
       codeAware: false, kompress: true, semanticCache: true, rateLimit: true, rpm: null, tpm: null, budgetUsd: null,
       budgetPeriod: 'daily', http2: true, beacon: true, logMessages: false, extraArgs: '' }
   },
-  update: { currentVersion: '0.2.3', version: null, phase: 'idle', progress: 0, notes: '', error: null,
+  update: { currentVersion: createRequire(import.meta.url)('../package.json').version, version: null, phase: 'idle', progress: 0, notes: '', error: null,
     checkedAt: Date.parse(checkedAt), autoCheck: true, autoDownload: true }
 }
 const tool = (id, name, extra = {}) => ({ id, name, installed: true, version: null, latest: null, updateAvailable: false,
@@ -53,12 +55,13 @@ fixture.tools = [
   tool('ccusage', 'ccusage', { version: '17.1.0', latest: '17.1.0', detail: 'Reads Claude Code and Codex logs on this machine.',
     stats: { source: 'ccusage, Claude Code and Codex logs on this machine, last 14 days', facts: [
       { label: 'cost, 14 days', value: '$184.20' }, { label: 'tokens, 14 days', value: '312M' }, { label: 'cache reads', value: '287M' },
-      { label: 'cost, 2026-11-01', value: '$14.75' }],
-      daily: [9, 12, 15, 11, 18, 14, 10, 16, 13, 17, 12, 15, 11, 14].map((v, i) => ({ day: `2026-10-${String(18 + i).padStart(2, '0')}`, value: v * 1e6 })) } })
+      { label: 'cost, 2026-12-17', value: '$14.75' }],
+      daily: [9, 12, 15, 11, 18, 14, 10, 16, 13, 17, 12, 15, 11, 14].map((v, i) => ({ day: `2026-12-${String(3 + i).padStart(2, '0')}`, value: v * 1e6 })) } })
 ]
 const sub = (id, name, extra = {}) => ({ id, name, program: `/home/me/.local/bin/${id}`, version: null, source: 'existing',
   loggedIn: true, account: null, login: null, models: [], install: null, ...extra })
 fixture.api = {
+  jetbrains: true, jetbrainsError: null, logRequests: true,
   enabled: true, port: 8879, key: 'adp-demo-key-not-a-real-one', listening: true, error: null,
   baseUrl: 'http://127.0.0.1:8879/v1', docsUrl: 'http://127.0.0.1:8879/docs', active: 1, served: 42, lastError: null,
   sources: { claude: 'app', codex: 'existing', gemini: 'existing' },
@@ -68,12 +71,32 @@ fixture.api = {
     gemini: { model: '', effort: '', verbosity: '', fast: false }
   },
   subscriptions: [
-    sub('claude', 'Claude Code', { version: '2.1.306 (Claude Code)', source: 'app', loggedIn: false,
-      login: { state: 'running', url: 'https://claude.ai/oauth/authorize?code=true&client_id=demo', wantsCode: true, checkingCode: false,
-        userCode: null, output: '', error: null },
+    sub('claude', 'Claude Code', { version: '2.1.306 (Claude Code)', source: 'app', account: 'Claude Pro',
       models: [{ id: 'claude/sonnet', name: 'Claude Sonnet (latest)' }, { id: 'claude/opus', name: 'Claude Opus (latest)' }, { id: 'claude/haiku', name: 'Claude Haiku (latest)' }] }),
     sub('codex', 'Codex CLI', { version: 'codex-cli 0.163.0', account: 'Logged in using ChatGPT',
       models: [{ id: 'codex/gpt-6.1-terra', name: 'GPT-6.1 Terra' }, { id: 'codex/gpt-6.1-sol', name: 'GPT-6.1 Sol' }, { id: 'codex/gpt-6-luna', name: 'GPT-6 Luna' }] }),
     sub('gemini', 'Gemini CLI', { program: null, loggedIn: false, install: 'npm install --global --prefix /home/me/.local @google/gemini-cli' })
   ]
 }
+
+const model = 'claude-opus-5-5'
+const request = JSON.stringify({ model, stream: true, max_tokens: 64, messages: [{ role: 'user', content: 'Reply with pong.' }] })
+const response = [
+  { type: 'message_start', message: { model, usage: { input_tokens: 21 } } },
+  { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'pong' } },
+  { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } },
+  { type: 'message_stop' }
+].map(event => 'event: ' + event.type + '\ndata: ' + JSON.stringify(event) + '\n\n').join('')
+const entry = {
+  id: 2, at: checkedAt, method: 'POST', path: '/v1/messages', client: 'claude-cli', model,
+  subscription: 'claude', ranModel: model, via: 'direct', stream: true, tools: 0, resumed: false,
+  status: 200, ms: 1430, finish: 'end_turn', toolCalls: [], inputTokens: 21, outputTokens: 2,
+  request, response, requestChars: request.length, responseChars: response.length
+}
+const models = JSON.stringify({ data: [{ id: model, type: 'model' }] })
+fixture.requests = [
+  entry,
+  { ...entry, id: 1, at: '2026-12-17T09:59:51Z', client: 'ktor-client', method: 'GET', path: '/v1/models',
+    model: null, subscription: null, ranModel: null, via: null, stream: false, ms: 82, finish: null,
+    inputTokens: null, outputTokens: null, request: '', requestChars: 0, response: models, responseChars: models.length }
+]

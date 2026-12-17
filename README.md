@@ -69,6 +69,8 @@ running sessions keep their old settings.
 
 [Illustrated interface tour](docs/interface.md) · [Documentation site](https://redacid.github.io/ai-desktop-proxy/)
 
+[Українська документація](docs/index.uk.md) · [Українська версія сайту](https://redacid.github.io/ai-desktop-proxy/uk/)
+
 ![AI Desktop Proxy Overview tab](docs/images/overview.png)
 
 The screenshots use demonstration data. The site is published from the released revision after a successful

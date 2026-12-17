@@ -8,7 +8,9 @@ that can talk to the OpenAI API) send requests to it, and the app answers them w
 
 ## How it works
 
-Each request runs the subscription's own command-line tool once, headless, in an empty folder:
+For **Claude Agent (AI Desktop Proxy)** with a Claude subscription, use the [native route](#claude-code-in-auto-mode). It sends Messages directly to Anthropic and skips compression and model settings. Check **Requests** for the result.
+
+On the CLI route, each fresh request starts the subscription's own command-line tool once, headless, in an empty folder:
 
 | Model | Tool | Subscription |
 |---|---|---|
@@ -31,7 +33,7 @@ four requests run at the same time; more wait their turn. Requests count against
 the same as using the tool yourself.
 
 !!! warning "Provider terms"
-    Subscriptions are meant for personal use through the providers' own apps and tools. The app only runs those
+    Subscriptions are meant for personal use through the providers' own apps and tools. The CLI route runs those
     official tools, but sending lots of automated requests from other programs through them may still go against a
     provider's terms or hit its limits. Use it for your own work, not as a shared service.
 
@@ -108,7 +110,7 @@ the default model set on the API tab, or else the tool's own default (for Codex,
 
 ### Model settings
 
-Each subscription card on the **API** tab has **Model settings**, used for every API request to that subscription:
+Each subscription card on the **API** tab has **Model settings**, used for CLI requests to that subscription:
 
 | Setting | Tools | What it does |
 |---|---|---|
@@ -197,10 +199,10 @@ The gateway forwards Anthropic model discovery, Messages and token counts direct
 Native model requests skip the CLI and compressor. Server review requires an agent that sends the classifier
 request fields and an eligible Anthropic account. **Test Connection** checks discovery only.
 
-**Claude Code** on its own:
+**Claude Code** on its own, with the local key in `ADP_KEY`:
 
 ```bash
-ANTHROPIC_BASE_URL=http://127.0.0.1:8879 ANTHROPIC_AUTH_TOKEN=<key> claude --model claude-sonnet-4-6
+ANTHROPIC_BASE_URL=http://127.0.0.1:8879 ANTHROPIC_AUTH_TOKEN="$ADP_KEY" claude --model claude-sonnet-4-6
 ```
 
 **Codex** on its own, in `~/.codex/config.toml`, with the key in the `ADP_KEY` environment variable:
@@ -254,7 +256,7 @@ The app does not download images from web addresses (`https://…`); send the im
 Claude Code gets the images inside its prompt; Codex gets them as files attached to the prompt, written into the
 request's own temporary folder and deleted with it. Gemini models answer images with an error for now.
 
-**Limits.** Audio and file parts are refused with an error. `temperature`, `max_tokens`, `reasoning_effort` and
+**CLI limits.** Audio and file parts are refused with an error. `temperature`, `max_tokens`, `reasoning_effort` and
 similar options are accepted but ignored: the tools do not take them, or they are set on the API tab (see
 [Model settings](#model-settings)). Claude Code streams
 its answer as it writes; Codex and Gemini CLI send it in one piece at the end. Token counts come from the tools

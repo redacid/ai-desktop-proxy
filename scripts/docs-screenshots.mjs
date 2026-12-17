@@ -36,7 +36,7 @@ try {
       getStatus: async () => data.status, refreshStatus: async () => data.status,
       getTools: async () => data.tools, checkTools: async () => data.tools, getSettings: async () => data.settings,
       getUpdate: async () => data.update, onUpdate: off, onStatus: off, onCheckProgress: off, onTools: off, onInstallLog: off, onApi: off,
-      getApi: async () => data.api, saveApi: readOnly, apiAction: readOnly,
+      getApi: async () => data.api, apiRequests: async () => data.requests, saveApi: readOnly, apiAction: readOnly,
       setClientEnabled: readOnly, toolAction: readOnly, proxyAction: readOnly, compressorAction: readOnly,
       saveSettings: readOnly, updateAction: readOnly, updatePreferences: readOnly,
       proxyLogs: async () => '', compressorLogs: async () => '',
@@ -47,11 +47,12 @@ try {
   await page.getByRole('heading', { name: /^AI Desktop Proxy/, level: 1 }).waitFor()
   const output = join(root, 'docs/images')
   await mkdir(output, { recursive: true })
-  for (const name of ['Overview', 'Savings', 'Tools', 'API', 'Settings']) {
+  for (const name of ['Overview', 'Savings', 'Tools', 'API', 'Requests', 'Settings']) {
     await page.getByRole('tab', { name, exact: true }).click()
     if (name === 'Tools') await page.locator('.tool-title').filter({ hasText: 'RTK' }).waitFor()
     if (name === 'API') await page.getByRole('heading', { name: 'Local API', exact: true }).waitFor()
     if (name === 'Settings') await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor()
+    if (name === 'Requests') await page.locator('tr.req').first().click()
     await page.evaluate(() => document.fonts.ready)
     assert.deepEqual(errors, [], `${name}: renderer errors`)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${name}: horizontal overflow`)
