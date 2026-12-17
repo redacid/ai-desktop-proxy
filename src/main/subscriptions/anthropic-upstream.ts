@@ -1,3 +1,5 @@
+import type { ApiRequestEntry } from '@shared/ipc'
+import { anthropicLogObserver } from './anthropic-log'
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http'
 import { request } from 'node:https'
 import { pipeline } from 'node:stream/promises'
@@ -9,7 +11,7 @@ const REQUEST_HEADERS = ['content-type', 'user-agent', 'accept']
 const RESPONSE_HEADERS = ['content-type', 'content-length', 'content-encoding', 'cache-control', 'request-id', 'retry-after', 'x-should-retry']
 
 /** Forward the native wire format, including beta fields and SSE events unknown to this app. */
-export async function forwardAnthropic(req: IncomingMessage, res: ServerResponse, path: string, body: Buffer, auth: AnthropicAuth): Promise<number> {
+export async function forwardAnthropic(req: IncomingMessage, res: ServerResponse, path: string, body: Buffer, auth: AnthropicAuth, entry?: ApiRequestEntry): Promise<number> {
   const url = req.url ?? ''
   const queryAt = url.indexOf('?')
   const query = queryAt < 0 ? '' : url.slice(queryAt)
@@ -41,6 +43,13 @@ export async function forwardAnthropic(req: IncomingMessage, res: ServerResponse
     const status = upstream.statusCode ?? 502
     res.writeHead(status, responseHeaders)
     res.flushHeaders()
+    if (entry && status === 200 && (!upstream.headers['content-encoding'] || upstream.headers['content-encoding'] === 'identity')) {
+      const observer = anthropicLogObserver(entry, upstream.headers['content-type']?.split(';')[0].trim().toLowerCase() ?? '')
+      if (observer) {
+        upstream.on('data', (chunk: Buffer) => observer.write(chunk))
+        upstream.once('end', () => observer.end())
+      }
+    }
     await pipeline(upstream, res)
     return status
   } finally {

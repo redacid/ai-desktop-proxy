@@ -371,6 +371,8 @@ export class ApiServer extends EventEmitter {
     const parsed = await this.body<Record<string, unknown>>(req, res)
     if (!parsed) return
     const { body, raw } = parsed
+    const entry = logged.get(res)
+    if (entry && Array.isArray(body.tools)) entry.tools = body.tools.length
     const gatewayKey = req.headersDistinct[NATIVE_GATEWAY_KEY_HEADER]?.[0]
     if (gatewayKey !== undefined) {
       if (typeof body.model !== 'string' || !/^claude-[a-z0-9._-]+$/i.test(body.model)) {
@@ -398,12 +400,16 @@ export class ApiServer extends EventEmitter {
   }
 
   private async nativeMessages(req: IncomingMessage, res: ServerResponse, path: string, body: Buffer, auth: AnthropicAuth, model: string): Promise<void> {
-    noteRoute(model, 'direct')
+    const entry = path === '/v1/models' ? undefined : logged.get(res)
+    if (entry) {
+      entry.subscription = 'claude'
+      noteRoute(model, 'direct')
+    }
     await this.turn()
     this.emit('change')
     try {
       if (res.destroyed) return
-      const status = await forwardAnthropic(req, res, path, body, auth)
+      const status = await forwardAnthropic(req, res, path, body, auth, entry)
       if (status < 400) this.served++
       this.lastError = status >= 400 ? `Anthropic API returned HTTP ${status}` : null
     } catch {

@@ -78,6 +78,35 @@ describe('native Anthropic Messages', () => {
     expect(JSON.stringify(api.log.list())).not.toMatch(/oauth-test|adp-test-key/)
   })
 
+  it('logs streamed usage after the preview limit, preserving split events and cumulative counts', async () => {
+    api.log.enabled = true
+    const response = reply(200, { 'content-type': 'text/event-stream; charset=utf-8' })
+    response.write('data: {"type":"message_start","message":{"model":"claude-resolved","usage":{"input_tokens":21,"output_tokens":1}}}\r\n\r\n')
+    response.write('data: ' + 'x'.repeat(270_000) + '\n\n')
+    response.write('data: {"type":"content_block_start","content_block":{"type":"tool_use","name":"Read"}}\n\n')
+    const res = await post('messages', '{"model":"claude-test","stream":true,"tools":[{"name":"Read"}]}')
+    response.write('data: {"type":"message_delta","usage":{"output_')
+    response.end('tokens":14},"delta":{"stop_reason":"tool_use"}}\n\n')
+    await res.text()
+    expect(api.log.list()[0]).toMatchObject({ subscription: 'claude', via: 'direct', ranModel: 'claude-resolved',
+      inputTokens: 21, outputTokens: 14, finish: 'tool_use', tools: 1, toolCalls: ['Read'] })
+  })
+
+  it('logs usage from JSON messages and input-only token counts', async () => {
+    api.log.enabled = true
+    const body = '{"model":"claude-test","messages":[]}'
+    reply(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      model: 'claude-resolved', content: [{ type: 'tool_use', name: 'Read' }], stop_reason: 'tool_use',
+      usage: { input_tokens: 0, output_tokens: 12 }
+    }))
+    await (await post('messages', body)).text()
+    expect(api.log.list()[0]).toMatchObject({ ranModel: 'claude-resolved', inputTokens: 0, outputTokens: 12,
+      finish: 'tool_use', toolCalls: ['Read'] })
+    reply(200, { 'content-type': 'application/json' }).end('{"input_tokens":7}')
+    await (await post('messages/count_tokens', body)).text()
+    expect(api.log.list()[0]).toMatchObject({ inputTokens: 7, outputTokens: null })
+  })
+
   it('relays provider errors for native token counts without estimating or using the CLI', async () => {
     const body = '{"type":"error","error":{"type":"rate_limit_error","message":"Provider limit"}}'
     reply(429, { 'content-type': 'application/json', 'retry-after': '2', 'x-should-retry': 'true', 'anthropic-ratelimit-requests-remaining': '0' }).end(body)

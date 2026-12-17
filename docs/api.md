@@ -272,6 +272,8 @@ answered it (after the default model from the API tab and the Codex fallback) an
 went through the proxy or direct, the status, how long it took and the tokens in and out. Click a row for the
 request body and what was sent back (for a streamed answer, the events as they went out). Bodies over 256 KiB are cut.
 
+Native Claude responses show the direct route and the model and usage reported by Anthropic, including streamed answers. Missing counts appear as a dash. Model listing has no inference usage, and token counting reports only input tokens.
+
 Two checkboxes above the table change only how bodies look, and are remembered by the window:
 
 - **Format and colour JSON** (on by default) indents JSON and colours keys, strings, numbers and `true`/`false`/`null`;

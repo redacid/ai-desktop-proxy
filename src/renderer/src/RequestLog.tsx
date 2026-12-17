@@ -46,7 +46,8 @@ function Row({ e, view }: { e: ApiRequestEntry; view: View }): React.JSX.Element
         <td>{where(e)}{e.resumed ? ', function results' : ''}</td>
         <td className={failed ? 'num status-bad' : 'num'}>{e.status ?? '…'}</td>
         <td className="num">{e.ms === null ? '…' : `${(e.ms / 1000).toFixed(1)} s`}</td>
-        <td className="num">{e.inputTokens === null ? '—' : `${int.format(e.inputTokens)} / ${int.format(e.outputTokens ?? 0)}`}</td>
+        <td className="num">{e.inputTokens === null && e.outputTokens === null ? '—' :
+          `${e.inputTokens === null ? '—' : int.format(e.inputTokens)} / ${e.outputTokens === null ? '—' : int.format(e.outputTokens)}`}</td>
       </tr>
       {open && (
         <tr className="req-expanded">

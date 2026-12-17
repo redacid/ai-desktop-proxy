@@ -204,6 +204,8 @@ pretty-printed tokens (key, string, number, literal, punctuation) for colouring,
 events. It reads the text token by token instead of with `JSON.parse`, so a body cut at the limit is formatted up to
 the cut; text that is not JSON (or events) gets null and is shown as it came; the two
 view checkboxes live in the renderer's `localStorage` (`requestLog.view`), not in the app's settings.
+For logged native Anthropic requests, an observer reads JSON responses (up to 32 Mi characters) or individual SSE events (up to 256 Ki characters) independently of the clipped preview. The latest cumulative usage replaces earlier counts.
+
 With functions, the tool also gets `bridgeNote` in its system prompt: it runs read-only in an empty folder, and
 without the note it took its own sandbox for the agent's and refused to write. The note names the tool's own folder, because Claude Code
 puts it into its instructions even with `--system-prompt`, and the model then wrote the agent's files there. A system prompt over 64 KiB goes to
