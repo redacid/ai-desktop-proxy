@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.24 — 2026-12-17
+
+Changes since 0.2.23.
+
+- Show native Claude model and token usage in the request log (db14cc3)
+- Document review report storage conventions (afa192c)
+
 ## 0.2.23 — 2026-12-16
 
 Changes since 0.2.22.
