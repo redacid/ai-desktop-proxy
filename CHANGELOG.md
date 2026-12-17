@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.25 — 2026-12-17
+
+Changes since 0.2.24.
+
+- Translate user docs into Ukrainian (#26) (92abdf9)
+
 ## 0.2.24 — 2026-12-17
 
 Changes since 0.2.23.
