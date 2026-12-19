@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { formatTranscript, Whisper, WHISPER_PACKAGE, type Exec, type Transcript } from './whisper'
+import { formatTranscript, Whisper, WHISPER_AV, WHISPER_PACKAGE, type Exec, type Transcript } from './whisper'
 
 const transcript: Transcript = {
   language: 'uk', duration: 3.5,
@@ -22,7 +22,7 @@ describe('Whisper', () => {
     const whisper = new Whisper(async () => '/fake/uv', exec)
     const result = await whisper.transcribe('small', Buffer.from('RIFF'), 'note.WAV', { language: 'uk', prompt: '-p', temperature: 0.2, words: true })
     expect(result).toEqual(transcript)
-    expect(seen.slice(0, 7)).toEqual(['run', '--no-project', '--quiet', '--python', '3.12', '--with', WHISPER_PACKAGE])
+    expect(seen.slice(0, 9)).toEqual(['run', '--no-project', '--quiet', '--python', '3.12', '--with', WHISPER_PACKAGE, '--with', WHISPER_AV])
     expect(seen.slice(-7, -5)).toEqual(['transcribe', 'small'])
     expect(seen.at(-5)).toMatch(/audio\.wav$/)
     expect(seen.slice(-4)).toEqual(['uk', '-p', '0.2', '1'])
@@ -32,7 +32,7 @@ describe('Whisper', () => {
 
   it('reports a failed run and a missing uv', async () => {
     const failing = new Whisper(async () => '/fake/uv', async () => ({ code: 1, stdout: '', stderr: 'Traceback\nav.error.InvalidDataError: bad audio' }))
-    await expect(failing.transcribe('tiny', Buffer.from('x'), '', { language: '', prompt: '', temperature: null, words: false })).rejects.toThrow(/InvalidDataError/)
+    await expect(failing.transcribe('tiny', Buffer.from('x'), '', { language: '', prompt: '', temperature: null, words: false })).rejects.toThrow('Whisper failed: av.error.InvalidDataError: bad audio')
     const noUv = new Whisper(async () => null, async () => { throw new Error('not run') })
     await expect(noUv.transcribe('tiny', Buffer.from('x'), '', { language: '', prompt: '', temperature: null, words: false })).rejects.toThrow(/uv is not installed/)
   })

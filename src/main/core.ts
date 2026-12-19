@@ -37,7 +37,7 @@ import { SubscriptionApi, validateApiSettings, type ApiExposure } from './subscr
 import { ACP_PACKAGES, JetbrainsAgents } from './subscriptions/jetbrains'
 import { SUBSCRIPTIONS } from './subscriptions/cli'
 import { Subscriptions } from './subscriptions/logins'
-import { Whisper, whisperArgs, WHISPER_PACKAGE, WHISPER_SCRIPT } from './subscriptions/whisper'
+import { Whisper, whisperArgs, WHISPER_AV, WHISPER_PACKAGE, WHISPER_SCRIPT } from './subscriptions/whisper'
 
 const UV_GUIDE = 'https://docs.astral.sh/uv/getting-started/installation/'
 
@@ -453,7 +453,7 @@ export class Core extends EventEmitter {
     const args = whisperArgs(['fetch', model])
     const command = `${uv} ${args.slice(0, args.indexOf('-c')).join(' ')} -c <script> fetch ${model}`
     const ok = await this.ui.confirm('Turn on audio transcription?',
-      `Downloads ${WHISPER_PACKAGE} (Python, run by uv) and the Whisper model "${model}" into ~/.cache/huggingface, then answers `
+      `Downloads ${WHISPER_PACKAGE} with ${WHISPER_AV} (Python, run by uv) and the Whisper model "${model}" into ~/.cache/huggingface, then answers `
       + `POST /v1/audio/transcriptions on this computer. Runs:\n${command}\n\nwith this script (the same one transcribes each request):\n${WHISPER_SCRIPT.trim()}`,
       'Download and turn on')
     if (!ok) return ''

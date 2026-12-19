@@ -10,6 +10,8 @@ import { extname, join } from 'node:path'
 import type { WhisperModel } from '@shared/ipc'
 
 export const WHISPER_PACKAGE = 'faster-whisper==1.2.1'
+/** faster-whisper 1.2.1 opens audio with av's metadata_errors argument, which PyAV 16 removed. */
+export const WHISPER_AV = 'av==15.1.0'
 export const WHISPER_PYTHON = '3.12'
 export const WHISPER_MODELS: readonly WhisperModel[] = ['tiny', 'base', 'small', 'medium', 'large-v3', 'large-v3-turbo']
 export const RESPONSE_FORMATS = ['json', 'text', 'srt', 'verbose_json', 'vtt'] as const
@@ -38,7 +40,7 @@ print(json.dumps(dict(language=info.language, duration=info.duration, segments=o
 
 /** The uv command line that runs the script; `fetch` downloads the package and the model ahead of use. */
 export function whisperArgs(args: string[]): string[] {
-  return ['run', '--no-project', '--quiet', '--python', WHISPER_PYTHON, '--with', WHISPER_PACKAGE, 'python', '-c', WHISPER_SCRIPT, ...args]
+  return ['run', '--no-project', '--quiet', '--python', WHISPER_PYTHON, '--with', WHISPER_PACKAGE, '--with', WHISPER_AV, 'python', '-c', WHISPER_SCRIPT, ...args]
 }
 
 export interface Segment {
@@ -90,7 +92,7 @@ export class Whisper {
       opts.signal?.throwIfAborted()
       const last = r.stdout.trim().split('\n').at(-1) ?? ''
       if (r.code !== 0 || !last.startsWith('{')) {
-        throw new Error(`Whisper failed: ${r.stderr.trim().split('\n').slice(-3).join(' ') || `exit code ${r.code}`}`)
+        throw new Error(`Whisper failed: ${r.stderr.trim().split('\n').at(-1)?.trim() || `exit code ${r.code}`}`)
       }
       return JSON.parse(last) as Transcript
     } finally {
