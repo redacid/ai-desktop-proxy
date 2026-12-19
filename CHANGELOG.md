@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.26 — 2026-12-19
+
+Changes since 0.2.25.
+
+- Speech-to-text and text-to-speech for the local API (#27) (832d70d)
+
 ## 0.2.25 — 2026-12-17
 
 Changes since 0.2.24.
