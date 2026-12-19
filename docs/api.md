@@ -272,7 +272,8 @@ without an answer, `502` for anything else. The tab shows the last error.
 The **Audio** card on the API tab answers OpenAI's speech endpoints with one of two engines, picked under
 **Answered by**:
 
-- **Local Whisper**: speech-to-text only, described below.
+- **Local: Whisper and Piper**: speech-to-text with Whisper and, when a **Voice** is picked, text-to-speech with
+  Piper, both on this computer; described below.
 - **VoiceStudioRed**: speech-to-text and text-to-speech, forwarded to
   [VoiceStudioRed](https://github.com/redacid/VoiceStudioRed)'s own OpenAI-compatible API. See
   [VoiceStudioRed](#voicestudiored).
@@ -306,7 +307,25 @@ Models, smallest first: `tiny`, `base`, `small` (default), `medium`, `large-v3-t
 finish sooner but slow the rest of the computer meanwhile) or an NVIDIA GPU (16-bit through CUDA; it needs the NVIDIA
 driver, and choosing it downloads cuBLAS and cuDNN for CUDA 12, about 1 GB, after a confirmation). Other GPUs, such as
 Intel or AMD ones, are not supported by faster-whisper. One recording is transcribed at a time; the rest wait. The model loads for each request, which adds a few
-seconds. `POST /v1/audio/translations` is not supported, and `POST /v1/audio/speech` answers `404` with this engine.
+seconds. `POST /v1/audio/translations` is not supported.
+
+#### Local Piper
+
+With the local engine and a **Voice (Piper)** picked on the card, `POST /v1/audio/speech` is answered on this computer by
+[Piper](https://github.com/OHF-Voice/piper1-gpl) (`piper-tts`, run by uv). Picking a voice shows the command and downloads
+Piper and the voice once (20 to 120 MB, from huggingface.co/rhasspy/piper-voices) into the app's own folder, after you
+confirm. The card offers the Ukrainian voices (Lada, Tetiana, Mykyta, Oleksa and a three-speaker one) and a few others.
+
+```bash
+curl http://127.0.0.1:8879/v1/audio/speech -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"model": "tts-1", "input": "Привіт!", "voice": "alloy"}' -o hello.mp3
+```
+
+- The voice set on the card speaks every request; the request's `voice` and `model` are ignored.
+- `response_format`: `mp3` (default), `opus`, `aac`, `flac`, `wav` or `pcm` (24 kHz 16-bit mono). All but `wav` are
+  made with ffmpeg, which must be installed.
+- `speed` from 0.25 to 4. `input` up to 4096 characters. The answer is the whole file; `stream_format: "sse"` is refused.
+- Texts are spoken one at a time. With no voice picked, the endpoint answers `404`.
 
 #### VoiceStudioRed
 

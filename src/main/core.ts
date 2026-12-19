@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { existsSync } from 'node:fs'
+import { existsSync, promises as fs } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -39,6 +39,7 @@ import { SubscriptionApi, validateApiSettings, type ApiExposure } from './subscr
 import { ACP_PACKAGES, JetbrainsAgents } from './subscriptions/jetbrains'
 import { SUBSCRIPTIONS } from './subscriptions/cli'
 import { Subscriptions } from './subscriptions/logins'
+import { Piper, piperDownloadArgs, PIPER_PACKAGE } from './subscriptions/piper'
 import { Whisper, whisperArgs, WHISPER_AV, WHISPER_CUDA, WHISPER_PACKAGE, WHISPER_SCRIPT } from './subscriptions/whisper'
 
 const UV_GUIDE = 'https://docs.astral.sh/uv/getting-started/installation/'
@@ -102,6 +103,7 @@ export class Core extends EventEmitter {
     super()
     const runner = opts.runner ?? defaultRun
     this.store = new AppStore(join(opts.userData, 'state.json'))
+    this.piper = new Piper(join(opts.userData, 'piper'), findUv, () => which('ffmpeg'))
     const store = this.store
     this.headroomService = new HeadroomService(() => store.settings, () => this.headroom().answering(), userUnitFile(HEADROOM_UNIT), runner,
       userUnitFile(LEGACY_HEADROOM_UNIT))
@@ -130,6 +132,7 @@ export class Core extends EventEmitter {
       // A desktop's IDE: the server build has no JetBrains IDE next to it.
       jetbrains: opts.exposure ? undefined : new JetbrainsAgents({ home: opts.home, root: join(opts.userData, 'jetbrains') }),
       whisper: new Whisper(findUv),
+      piper: this.piper,
       hardware: () => this.hardware(),
       // Through our proxy only while our service holds the port the tool would use (and, for the HTTPS proxy, its CA
       // exists): otherwise the request goes direct, as it would with the proxy off.
@@ -441,9 +444,35 @@ export class Core extends EventEmitter {
       const error = await this.prepareWhisper(transcription.model, transcription.device)
       if (error !== null) return error ? { ok: false, error, state: await this.subscriptionApi.state() } : { ok: true, state: await this.subscriptionApi.state() }
     }
+    if (transcription.enabled && transcription.engine === 'whisper' && transcription.voice && !(await this.piper.has(transcription.voice))) {
+      const error = await this.preparePiper(transcription.voice)
+      if (error !== null) return error ? { ok: false, error, state: await this.subscriptionApi.state() } : { ok: true, state: await this.subscriptionApi.state() }
+    }
     await this.subscriptionApi.save(input)
     const state = await this.subscriptionApi.state()
     return state.error ? { ok: false, error: state.error, state } : { ok: true, state }
+  }
+
+  /** Local text-to-speech; voices live in the app's own folder. */
+  private readonly piper: Piper
+
+  /** Downloads Piper and a voice before it is used, after a confirmation that names the command. */
+  private async preparePiper(voice: string): Promise<string | null> {
+    const missing = await this.requireUv('Piper')
+    if (missing) return missing
+    const uv = (await findUv())!
+    const args = piperDownloadArgs(this.piper.folder, voice)
+    const ok = await this.ui.confirm('Download the Piper voice?',
+      `Downloads ${PIPER_PACKAGE} (Python, run by uv) and the voice "${voice}" (20 to 120 MB, from huggingface.co/rhasspy/piper-voices) `
+      + `into ${this.piper.folder}, then answers POST /v1/audio/speech with it on this computer. Runs:\n${uv} ${args.join(' ')}`
+      + `${(await which('ffmpeg')) ? '' : '\n\nffmpeg is not installed: until it is, only response_format "wav" works (clients usually ask for mp3).'}`,
+      'Download')
+    if (!ok) return ''
+    await fs.mkdir(this.piper.folder, { recursive: true })
+    this.installLog(`$ ${uv} ${args.join(' ')}`)
+    const code = await runStreaming(uv, args, this.installLog)
+    if (code !== 0) return `Downloading the Piper voice failed (exit code ${code}); see the install log`
+    return (await this.piper.has(voice)) ? null : `Piper finished, but ${voice}.onnx is not in ${this.piper.folder}; see the install log`
   }
 
   private gpu: Promise<string | null> | null = null

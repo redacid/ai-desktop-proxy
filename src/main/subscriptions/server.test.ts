@@ -202,7 +202,7 @@ describe('POST /v1/audio/transcriptions', () => {
     fetch(`${url}/audio/transcriptions`, { method: 'POST', headers: { authorization: `Bearer ${KEY}` }, body: form })
 
   it('answers with the Whisper model set in the app, in the asked format, and logs the fields instead of the audio', async () => {
-    let config: { engine: 'whisper'; model: 'small'; device: 'cpu'; threads: number; language: string } | null = null
+    let config: { engine: 'whisper'; model: 'small'; device: 'cpu'; threads: number; language: string; voice: string } | null = null
     const calls: { model: string; size: number; name: string; language: string; words: boolean }[] = []
     server = new ApiServer({
       key: () => KEY, answer: async () => { throw new Error('not used') }, models: async () => [],
@@ -218,7 +218,7 @@ describe('POST /v1/audio/transcriptions', () => {
     const off = await send(url, audio({ model: 'whisper-1' }))
     expect(off.status).toBe(404)
     expect(((await off.json()) as { error: { message: string } }).error.message).toMatch(/turn it on on the API tab/)
-    config = { engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '' }
+    config = { engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voice: '' }
     const json = await send(url, audio({ model: 'whisper-1', language: 'UK' }))
     expect(await json.json()).toEqual({ text: 'Привіт' })
     expect(calls[0]).toEqual({ model: 'small', size: 8, name: 'note.wav', language: 'uk', words: false })
@@ -273,7 +273,7 @@ describe('speech through VoiceStudioRed', () => {
       expect([...new Uint8Array(await tts.arrayBuffer())]).toEqual([1, 2, 3, 4])
       expect(JSON.parse(seen[1].body.toString())).toEqual({ model: 'tts-1', input: 'Привіт', voice: 'alloy' })
       expect(server.log.list()[0].response).toBe('(audio/mpeg, 4 bytes)')
-      route = { engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '' }
+      route = { engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voice: '' }
       const off = await fetch(`${url}/audio/speech`, { method: 'POST', headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' }, body: '{"input":"x"}' })
       expect(off.status).toBe(404)
       route = { engine: 'voicestudio', url: 'http://127.0.0.1:1', key: '', language: '' }
@@ -281,6 +281,31 @@ describe('speech through VoiceStudioRed', () => {
       expect(down.status).toBe(502)
     } finally {
       upstream.close()
+    }
+  })
+})
+
+describe('speech with Piper', () => {
+  it('speaks with the voice set in the app, checks the options and sends audio back', async () => {
+    const calls: { voice: string; text: string; speed: number; format: string }[] = []
+    server = new ApiServer({
+      key: () => KEY, answer: async () => { throw new Error('not used') }, models: async () => [],
+      transcription: () => ({ engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voice: 'uk_UA-lada-medium' }),
+      speak: async (voice, text, opts) => { calls.push({ voice, text, speed: opts.speed, format: opts.format }); return Buffer.from([9, 8, 7]) }
+    })
+    await server.start(0)
+    const speak = (body: object): Promise<Response> => fetch(`http://127.0.0.1:${server!.port}/v1/audio/speech`, {
+      method: 'POST', headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' }, body: JSON.stringify(body)
+    })
+    const mp3 = await speak({ model: 'tts-1', input: 'Привіт', voice: 'alloy' })
+    expect(mp3.headers.get('content-type')).toBe('audio/mpeg')
+    expect([...new Uint8Array(await mp3.arrayBuffer())]).toEqual([9, 8, 7])
+    expect(calls[0]).toEqual({ voice: 'uk_UA-lada-medium', text: 'Привіт', speed: 1, format: 'mp3' })
+    const wav = await speak({ input: 'x', response_format: 'wav', speed: 1.5 })
+    expect(wav.headers.get('content-type')).toBe('audio/wav')
+    expect(calls[1]).toMatchObject({ speed: 1.5, format: 'wav' })
+    for (const bad of [{ input: '' }, { input: 'x', response_format: 'ogg' }, { input: 'x', speed: 9 }, { input: 'x', stream_format: 'sse' }]) {
+      expect((await speak(bad)).status).toBe(400)
     }
   })
 })

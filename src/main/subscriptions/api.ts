@@ -7,6 +7,7 @@ import type { JetbrainsAgents } from './jetbrains'
 import type { Subscriptions } from './logins'
 import { noteRoute } from './requestlog'
 import { ApiServer, newKey } from './server'
+import { PIPER_VOICE, type Piper } from './piper'
 import { Whisper, WHISPER_DEVICES, WHISPER_MODELS } from './whisper'
 
 /** How long a subscription check (versions, logins, Codex's models) stays fresh. */
@@ -34,6 +35,7 @@ export function validateApiSettings(s: ApiSettings, taken: { port: number; what:
     || !['whisper', 'voicestudio'].includes(t.engine) || typeof t.voicestudio?.url !== 'string' || typeof t.voicestudio.key !== 'string') {
     return 'invalid audio transcription setting'
   }
+  if (typeof t.voice !== 'string' || (t.voice && !PIPER_VOICE.test(t.voice))) return 'invalid Piper voice'
   if (t.engine === 'voicestudio' && !voiceStudioUrl(t.voicestudio.url)) return 'VoiceStudioRed address must be an http(s) URL such as http://127.0.0.1:3900'
   if (/[\s]/.test(t.voicestudio.key)) return 'the VoiceStudioRed API key must not contain spaces'
   const clash = taken.find((t) => t.port === s.port)
@@ -75,6 +77,8 @@ export interface SubscriptionApiDeps {
   jetbrains?: JetbrainsAgents
   /** Runs the local Whisper for /v1/audio/transcriptions. */
   whisper?: Whisper
+  /** Runs Piper for /v1/audio/speech. */
+  piper?: Piper
   /** CPUs and NVIDIA GPU for the Audio transcription card. */
   hardware?: () => Promise<{ cpus: number; gpu: string | null }>
 }
@@ -103,17 +107,21 @@ export class SubscriptionApi extends EventEmitter {
       version: deps.version,
       allowedHosts: deps.exposure?.allowedHosts,
       transcription: () => {
-        const { enabled, engine, model, device, threads, language, voicestudio } = this.deps.prefs().transcription
+        const { enabled, engine, model, device, threads, language, voice, voicestudio } = this.deps.prefs().transcription
         if (!enabled) return null
         if (engine === 'voicestudio') {
           const url = voiceStudioUrl(voicestudio.url)
           return url ? { engine, url, key: voicestudio.key, language } : null
         }
-        return this.deps.whisper ? { engine, model, device, threads, language } : null
+        return this.deps.whisper ? { engine, model, device, threads, language, voice: this.deps.piper ? voice : '' } : null
       },
       transcribe: (config, audio, filename, opts) => {
         noteRoute(`whisper/${config.model}${config.device === 'cuda' ? ' (GPU)' : ''}`, 'local')
         return this.deps.whisper!.transcribe(config, audio, filename, opts)
+      },
+      speak: (voice, text, opts) => {
+        noteRoute(`piper/${voice}`, 'local')
+        return this.deps.piper!.speak(voice, text, opts)
       },
       models: async () => (await this.subscriptionInfos()).flatMap((s) =>
         s.program && s.loggedIn !== false ? [{ id: s.id, owner: s.id }, ...s.models.map((m) => ({ id: m.id, owner: s.id }))] : []),
@@ -236,8 +244,8 @@ export class SubscriptionApi extends EventEmitter {
       return [id, { model, effort, verbosity, fast }]
     })) as Record<SubscriptionId, ModelTuning>
     await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning, jetbrains: settings.jetbrains, logRequests: settings.logRequests,
-      transcription: (({ enabled, engine, model, device, threads, language, voicestudio }) => ({
-        enabled, engine, model, device, threads, language, voicestudio: { url: voicestudio.url.trim(), key: voicestudio.key }
+      transcription: (({ enabled, engine, model, device, threads, language, voice, voicestudio }) => ({
+        enabled, engine, model, device, threads, language, voice, voicestudio: { url: voicestudio.url.trim(), key: voicestudio.key }
       }))(settings.transcription) })
     this.server.log.enabled = settings.logRequests
     this.infos = null

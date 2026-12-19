@@ -58,7 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
     tuning: { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } },
     jetbrains: false,
     logRequests: false,
-    transcription: { enabled: false, engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voicestudio: { url: 'http://127.0.0.1:3900', key: '' } }
+    transcription: { enabled: false, engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voice: '', voicestudio: { url: 'http://127.0.0.1:3900', key: '' } }
   }
 }
 

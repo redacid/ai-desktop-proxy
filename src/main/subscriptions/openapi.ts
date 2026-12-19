@@ -258,11 +258,12 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
         post: {
           operationId: 'createSpeech',
           tags: ['OpenAI-compatible'],
-          summary: 'Speak text with VoiceStudioRed',
-          description: 'OpenAI\'s text-to-speech, forwarded to VoiceStudioRed when it is the engine under **Audio** on the API tab '
-            + '(404 otherwise; the local Whisper does not speak). The request goes on as sent, with `model` replaced by `tts-1`, '
-            + 'VoiceStudioRed\'s alias for its active engine; `voice` is a VoiceStudioRed voice profile, `default`, or an OpenAI voice '
-            + 'name it maps. The answer is VoiceStudioRed\'s audio (or its event stream with `stream_format: "sse"`).',
+          summary: 'Speak text with Piper or VoiceStudioRed',
+          description: 'OpenAI\'s text-to-speech, by the engine under **Audio** on the API tab. Local: Piper speaks with the voice '
+            + 'chosen there (the request\'s `voice` and `model` are ignored; 404 while no voice is chosen); whole files only, and '
+            + 'formats other than `wav` need ffmpeg. VoiceStudioRed: the request goes on as sent, with `model` replaced by `tts-1`, '
+            + 'its alias for the active engine; `voice` is a VoiceStudioRed voice profile, `default`, or an OpenAI voice name it maps, '
+            + 'and `stream_format: "sse"` gives its event stream.',
           security: [{ bearer: [] }],
           requestBody: {
             required: true,
@@ -273,8 +274,8 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
                   required: ['input'],
                   properties: {
                     input: { type: 'string', description: 'The text to speak' },
-                    model: { type: 'string', description: 'Ignored; VoiceStudioRed\'s active engine speaks', examples: ['tts-1'] },
-                    voice: { type: 'string', description: 'Voice profile id or name, default, or an OpenAI voice name', examples: ['default'] },
+                    model: { type: 'string', description: 'Ignored: the engine set on the API tab speaks', examples: ['tts-1'] },
+                    voice: { type: 'string', description: 'VoiceStudioRed: voice profile id or name, default, or an OpenAI voice name. Piper: ignored', examples: ['default'] },
                     response_format: { type: 'string', enum: ['mp3', 'opus', 'aac', 'flac', 'wav', 'pcm'], default: 'mp3' },
                     speed: { type: 'number', minimum: 0.25, maximum: 4 },
                     instructions: { type: 'string' },
@@ -290,6 +291,7 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
             400: error,
             401: error,
             404: error,
+            500: error,
             502: error
           }
         }

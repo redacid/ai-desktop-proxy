@@ -303,12 +303,14 @@ export interface ApiSettings {
   logRequests: boolean
   /**
    * Speech-to-text (POST /v1/audio/transcriptions) and text-to-speech (POST /v1/audio/speech), answered by the
-   * local Whisper (whisper.ts, speech-to-text only) or forwarded to VoiceStudioRed's OpenAI-compatible API.
+   * local engine (Whisper for speech-to-text, whisper.ts; Piper for text-to-speech, piper.ts) or forwarded to VoiceStudioRed's OpenAI-compatible API.
    * threads 0 = CTranslate2's default (4); language '' = the request's, or detected; otherwise an ISO-639-1 code
    * used for every request.
    */
   transcription: {
     enabled: boolean; engine: AudioEngine; model: WhisperModel; device: WhisperDevice; threads: number; language: string
+    /** Local engine: the Piper voice for text-to-speech (e.g. uk_UA-lada-medium); '' = no text-to-speech. */
+    voice: string
     /** VoiceStudioRed's address (http://127.0.0.1:3900 on the desktop) and its API key, if it asks for one. */
     voicestudio: { url: string; key: string }
   }

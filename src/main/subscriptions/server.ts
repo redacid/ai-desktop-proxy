@@ -10,6 +10,7 @@ import { openApiSpec, swaggerPage } from './openapi'
 import { clip, noteRoute, RequestLog } from './requestlog'
 import { readResponses, responsesWriter } from './responses'
 import { FUNCTION_NAME, readImage, sendJson, startStream, type Part, type Writer } from './wire'
+import { SPEECH_FORMATS, SPEECH_TYPES, type SpeakOptions, type SpeechFormat } from './piper'
 import { formatTranscript, RESPONSE_FORMATS, type ResponseFormat, type TranscribeOptions, type Transcript, type WhisperConfig } from './whisper'
 
 export { readImage }
@@ -51,10 +52,11 @@ export interface ServerDeps {
   /** Which engine answers speech requests as set on the API tab, or null while audio is off. */
   transcription?: () => AudioRoute | null
   transcribe?: (config: WhisperConfig, audio: Buffer, filename: string, opts: TranscribeOptions) => Promise<Transcript>
+  speak?: (voice: string, text: string, opts: SpeakOptions) => Promise<Buffer>
 }
 
 /** Speech requests go to the local Whisper or to VoiceStudioRed's OpenAI-compatible API. */
-export type AudioRoute = ({ engine: 'whisper' } & WhisperConfig) | { engine: 'voicestudio'; url: string; key: string; language: string }
+export type AudioRoute = ({ engine: 'whisper'; voice: string } & WhisperConfig) | { engine: 'voicestudio'; url: string; key: string; language: string }
 
 /** How long a forwarded speech request may take (a long recording, or speech from a slow engine). */
 const VOICESTUDIO_TIMEOUT_MS = 30 * 60_000
@@ -483,16 +485,39 @@ export class ApiServer extends EventEmitter {
     res.end()
   }
 
-  /** OpenAI's text-to-speech request; only VoiceStudioRed speaks. */
+  /** OpenAI's text-to-speech request: Piper with the voice set on the API tab, or VoiceStudioRed. */
   private async speech(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const route = this.deps.transcription?.() ?? null
-    if (route?.engine !== 'voicestudio') {
-      return apiError(res, 404, 'Text-to-speech needs VoiceStudioRed: pick it as the engine under Audio on the API tab of AI Desktop Proxy', 'invalid_request_error', 'not_found')
+    if (!route || (route.engine === 'whisper' && (!route.voice || !this.deps.speak))) {
+      return apiError(res, 404, 'Text-to-speech is off: pick a Piper voice, or VoiceStudioRed as the engine, under Audio on the API tab of AI Desktop Proxy', 'invalid_request_error', 'not_found')
     }
     const parsed = await this.body<Record<string, unknown>>(req, res)
     if (!parsed) return
-    if (typeof parsed.body.input !== 'string' || !parsed.body.input.trim()) return apiError(res, 400, '"input" with the text to speak is required')
-    await this.voiceStudio(res, route, '/audio/speech', JSON.stringify({ ...parsed.body, model: 'tts-1' }), 'application/json')
+    const { input, response_format: rawFormat, speed: rawSpeed } = parsed.body
+    if (typeof input !== 'string' || !input.trim()) return apiError(res, 400, '"input" with the text to speak is required')
+    if (route.engine === 'voicestudio') {
+      return this.voiceStudio(res, route, '/audio/speech', JSON.stringify({ ...parsed.body, model: 'tts-1' }), 'application/json')
+    }
+    if (input.length > 4096) return apiError(res, 400, '"input" may be at most 4096 characters')
+    const format = (rawFormat ?? 'mp3') as SpeechFormat
+    if (!SPEECH_FORMATS.includes(format)) return apiError(res, 400, `response_format must be one of ${SPEECH_FORMATS.join(', ')}`)
+    const speed = rawSpeed === undefined ? 1 : Number(rawSpeed)
+    if (!(speed >= 0.25 && speed <= 4)) return apiError(res, 400, 'speed must be from 0.25 to 4')
+    if (parsed.body.stream_format === 'sse') return apiError(res, 400, 'Piper answers whole audio files: leave out stream_format "sse"')
+    const stop = new AbortController()
+    res.on('close', () => { if (!res.writableFinished) stop.abort() })
+    let audio: Buffer
+    try {
+      audio = await this.deps.speak!(route.voice, input, { speed, format, signal: stop.signal })
+    } catch (err) {
+      if (stop.signal.aborted) return
+      this.lastError = (err as Error).message
+      return apiError(res, 500, (err as Error).message, 'server_error')
+    }
+    this.served++
+    res.setHeader('content-type', SPEECH_TYPES[format])
+    res.writeHead(200, { 'content-length': audio.length })
+    res.end(audio)
   }
 
   /** OpenAI's transcription request (multipart/form-data), answered by the local Whisper (whisper.ts) or VoiceStudioRed. */

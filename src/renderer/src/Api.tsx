@@ -162,6 +162,15 @@ function VoiceStudioFields({ value, onSave }: { value: { url: string; key: strin
   </>
 }
 
+/** Piper voices offered on the card; others from huggingface.co/rhasspy/piper-voices are kept when already set. */
+const PIPER_VOICES: [string, string][] = [
+  ['uk_UA-lada-medium', 'Ukrainian: Lada (63 MB)'], ['uk_UA-tetiana-high', 'Ukrainian: Tetiana, high (114 MB)'],
+  ['uk_UA-mykyta-high', 'Ukrainian: Mykyta, high (114 MB)'], ['uk_UA-oleksa-high', 'Ukrainian: Oleksa, high (114 MB)'],
+  ['uk_UA-ukrainian_tts-medium', 'Ukrainian: three voices (77 MB)'], ['uk_UA-lada-x_low', 'Ukrainian: Lada, small (21 MB)'],
+  ['en_US-lessac-medium', 'English (US): Lessac (63 MB)'], ['en_US-amy-medium', 'English (US): Amy (63 MB)'],
+  ['de_DE-thorsten-medium', 'German: Thorsten (63 MB)'], ['pl_PL-gosia-medium', 'Polish: Gosia (63 MB)']
+]
+
 /** Common Whisper languages; the app accepts any ISO-639-1 code Whisper knows. */
 const LANGUAGES: [string, string][] = [
   ['uk', 'Ukrainian'], ['en', 'English'], ['de', 'German'], ['pl', 'Polish'], ['fr', 'French'], ['es', 'Spanish'],
@@ -207,7 +216,7 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
   async function transcription(patch: Partial<ApiSettings['transcription']>): Promise<void> {
     if (!state) return
     const next = { ...state.transcription, ...patch }
-    if (next.enabled && next.engine === 'whisper' && ('enabled' in patch || 'model' in patch || 'device' in patch || 'engine' in patch)) onLogStart()
+    if (next.enabled && next.engine === 'whisper' && ('enabled' in patch || 'model' in patch || 'device' in patch || 'engine' in patch || ('voice' in patch && next.voice))) onLogStart()
     await save({ transcription: next })
   }
 
@@ -321,7 +330,7 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
         <label>
           Answered by
           <select value={t.engine} onChange={(e) => void transcription({ engine: e.target.value as AudioEngine })}>
-            <option value="whisper">Local Whisper (speech-to-text)</option>
+            <option value="whisper">Local: Whisper and Piper</option>
             <option value="voicestudio">VoiceStudioRed (speech-to-text and text-to-speech)</option>
           </select>
         </label>
@@ -359,6 +368,14 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
               </select>
             </label>
           )}
+          <label>
+            Voice (Piper)
+            <select value={t.voice} onChange={(e) => void transcription({ voice: e.target.value })}>
+              <option value="">Off (no text-to-speech)</option>
+              {t.voice && !PIPER_VOICES.some(([id]) => id === t.voice) && <option value={t.voice}>{t.voice}</option>}
+              {PIPER_VOICES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
         </> : <VoiceStudioFields value={t.voicestudio} onSave={(voicestudio) => void transcription({ voicestudio })} />}
       </fieldset>
       <p className="detail small">
@@ -366,7 +383,9 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
           The model set here answers every request; the request&apos;s own <code>model</code> (e.g. <code>whisper-1</code>) is ignored.
           Bigger models are more accurate, slower and need more memory; one recording is transcribed at a time.
           More CPU threads finish sooner but slow the rest of the computer meanwhile. The GPU needs an NVIDIA card and its driver;
-          choosing it downloads the CUDA libraries (about 1 GB) once. Text-to-speech answers 404 with this engine.
+          choosing it downloads the CUDA libraries (about 1 GB) once. Text-to-speech uses Piper with the voice set here
+          (the request&apos;s <code>voice</code> is ignored); each voice is downloaded once after you confirm, and formats other than
+          WAV need ffmpeg.
         </> : <>
           Requests go to VoiceStudioRed with its API key; the request&apos;s <code>model</code> is replaced by the alias of the engine
           active in VoiceStudioRed (pick engines and voices there), and <code>voice</code> is passed on as sent. VoiceStudioRed

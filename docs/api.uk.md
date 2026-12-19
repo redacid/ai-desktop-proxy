@@ -136,7 +136,7 @@ Claude і Codex приймають `tools`. Після `finish_reason: "tool_cal
 
 ## Мовлення: розпізнавання й синтез
 
-Картка **Audio** на вкладці API відповідає на запити OpenAI до мовлення одним із двох рушіїв, вибраних у **Answered by**: **Local Whisper** (лише розпізнавання) або **VoiceStudioRed** (розпізнавання й синтез через власний API VoiceStudioRed).
+Картка **Audio** на вкладці API відповідає на запити OpenAI до мовлення одним із двох рушіїв, вибраних у **Answered by**: **Local: Whisper and Piper** (розпізнавання Whisper і, якщо вибрано голос, синтез Piper) або **VoiceStudioRed** (розпізнавання й синтез через власний API VoiceStudioRed).
 
 ### Local Whisper
 
@@ -147,7 +147,11 @@ curl http://127.0.0.1:8879/v1/audio/transcriptions -H "Authorization: Bearer $KE
   -F file=@note.m4a -F model=whisper-1 -F language=uk
 ```
 
-Поле `model` ігнорується: відповідає модель, обрана на вкладці API. **Language** на картці задає мову для всіх запитів; з **Auto** береться мова із запиту або Whisper визначає її сам і може сплутати українську з російською, тому краще вказати мову явно. **Runs on** обирає CPU (з кількістю потоків **CPU threads**, типово 4) або відеокарту NVIDIA через CUDA (потрібен драйвер NVIDIA; вибір один раз завантажує бібліотеки CUDA, близько 1 ГБ). Відеокарти Intel і AMD faster-whisper не підтримує. Підтримуються `language`, `prompt`, `temperature` і `response_format`: `json`, `text`, `srt`, `vtt`, `verbose_json` (слова — з `timestamp_granularities[]=word`). Запити обробляються по одному. Для української краще `large-v3-turbo` або `medium`. `POST /v1/audio/speech` з цим рушієм повертає `404`.
+Поле `model` ігнорується: відповідає модель, обрана на вкладці API. **Language** на картці задає мову для всіх запитів; з **Auto** береться мова із запиту або Whisper визначає її сам і може сплутати українську з російською, тому краще вказати мову явно. **Runs on** обирає CPU (з кількістю потоків **CPU threads**, типово 4) або відеокарту NVIDIA через CUDA (потрібен драйвер NVIDIA; вибір один раз завантажує бібліотеки CUDA, близько 1 ГБ). Відеокарти Intel і AMD faster-whisper не підтримує. Підтримуються `language`, `prompt`, `temperature` і `response_format`: `json`, `text`, `srt`, `vtt`, `verbose_json` (слова — з `timestamp_granularities[]=word`). Запити обробляються по одному. Для української краще `large-v3-turbo` або `medium`. 
+
+### Local Piper
+
+Якщо вибрано локальний рушій і **Voice (Piper)**, `POST /v1/audio/speech` озвучує [Piper](https://github.com/OHF-Voice/piper1-gpl) на цьому комп’ютері. Після вибору голосу застосунок показує команду й після підтвердження один раз завантажує Piper і голос (20–120 МБ). Українські голоси: Lada, Tetiana, Mykyta, Oleksa та триголосий `ukrainian_tts`. Говорить голос із картки, поля `voice` і `model` запиту ігноруються. Формати: `mp3` (типово), `opus`, `aac`, `flac`, `wav`, `pcm`; усі, крім `wav`, потребують ffmpeg. `speed` — від 0,25 до 4. Без вибраного голосу ендпойнт повертає `404`.
 
 ### VoiceStudioRed
 

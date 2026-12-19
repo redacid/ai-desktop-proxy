@@ -6,7 +6,7 @@ import type { Subscriptions } from './logins'
 
 const sources = { claude: 'existing', codex: 'app', gemini: 'existing' } as const
 const tuning = { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } }
-const transcription = { enabled: false, engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voicestudio: { url: 'http://127.0.0.1:3900', key: '' } } as const
+const transcription = { enabled: false, engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voice: '', voicestudio: { url: 'http://127.0.0.1:3900', key: '' } } as const
 
 describe('validateApiSettings', () => {
   it('accepts a free port and known login choices', () => {
@@ -32,8 +32,8 @@ describe('validateApiSettings', () => {
     expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: 'yes' as unknown as boolean, logRequests: false, transcription }, [])).toMatch(/JetBrains/)
     expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, enabled: true, model: 'huge' as 'small' } }, [])).toMatch(/transcription/)
     for (const bad of [{ device: 'rocm' }, { threads: -1 }, { threads: 1.5 }, { language: 'ukrainian' }, { engine: 'piper' },
-      { engine: 'voicestudio', voicestudio: { url: 'ftp://host', key: '' } }, { voicestudio: { url: 'http://127.0.0.1:3900', key: 'a b' } }]) {
-      expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, ...bad } as typeof transcription }, [])).toMatch(/transcription|VoiceStudioRed/)
+      { engine: 'voicestudio', voicestudio: { url: 'ftp://host', key: '' } }, { voicestudio: { url: 'http://127.0.0.1:3900', key: 'a b' } }, { voice: '../../etc/passwd' }, { voice: 'uk_UA-lada' }]) {
+      expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, ...bad } as typeof transcription }, [])).toMatch(/transcription|VoiceStudioRed|Piper/)
     }
     expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, device: 'cuda', threads: 8, language: 'uk' } as unknown as typeof transcription }, [])).toBeNull()
   })
