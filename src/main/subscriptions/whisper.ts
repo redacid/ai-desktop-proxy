@@ -10,8 +10,11 @@ import { extname, join } from 'node:path'
 import type { WhisperModel } from '@shared/ipc'
 
 export const WHISPER_PACKAGE = 'faster-whisper==1.2.1'
-/** faster-whisper 1.2.1 opens audio with av's metadata_errors argument, which PyAV 16 removed. */
-export const WHISPER_AV = 'av==15.1.0'
+/**
+ * faster-whisper 1.2.1 opens audio with av's metadata_errors argument, which PyAV 19 removed (fixed in its main
+ * branch, not yet released); the newest PyAV before that.
+ */
+export const WHISPER_AV = 'av==18.1.1'
 export const WHISPER_PYTHON = '3.12'
 export const WHISPER_MODELS: readonly WhisperModel[] = ['tiny', 'base', 'small', 'medium', 'large-v3', 'large-v3-turbo']
 export const RESPONSE_FORMATS = ['json', 'text', 'srt', 'verbose_json', 'vtt'] as const
