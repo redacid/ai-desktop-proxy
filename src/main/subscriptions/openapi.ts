@@ -193,6 +193,108 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
             ...agentErrors
           }
         }
+      },
+      '/audio/transcriptions': {
+        post: {
+          operationId: 'createTranscription',
+          tags: ['OpenAI-compatible'],
+          summary: 'Transcribe audio with the local Whisper or VoiceStudioRed',
+          description: 'OpenAI\'s speech-to-text, answered by the engine chosen under **Audio** on the API tab: faster-whisper on this '
+            + 'computer with the model chosen there, or VoiceStudioRed\'s own API with the engine active in it (the request\'s `model` '
+            + 'is ignored either way). Off until **Audio** is turned on there; then 404. A language set there replaces the request\'s. '
+            + 'Whisper transcribes one recording at a time; others wait. `verbose_json` gives segments, and words with '
+            + '`timestamp_granularities[]=word`.',
+          security: [{ bearer: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  required: ['file'],
+                  properties: {
+                    file: { type: 'string', format: 'binary', description: 'The audio: any format ffmpeg reads (mp3, wav, m4a, webm, ogg, flac…), up to 32 MiB' },
+                    model: { type: 'string', description: 'Ignored (logged only); e.g. whisper-1', examples: ['whisper-1'] },
+                    language: { type: 'string', description: 'ISO-639-1 code; detected when left out', examples: ['uk'] },
+                    prompt: { type: 'string', description: 'Text that guides spelling and style' },
+                    response_format: { type: 'string', enum: ['json', 'text', 'srt', 'verbose_json', 'vtt'], default: 'json' },
+                    temperature: { type: 'number', minimum: 0, maximum: 1 },
+                    'timestamp_granularities[]': { type: 'array', items: { type: 'string', enum: ['segment', 'word'] } }
+                  }
+                }
+              }
+            }
+          },
+          responses: {
+            200: {
+              description: 'The transcript',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['text'],
+                    properties: {
+                      text: { type: 'string' },
+                      task: { type: 'string', description: 'verbose_json only' },
+                      language: { type: 'string', description: 'verbose_json only: the detected or given language code' },
+                      duration: { type: 'number', description: 'verbose_json only: seconds' },
+                      segments: { type: 'array', items: { type: 'object' }, description: 'verbose_json only' },
+                      words: { type: 'array', items: { type: 'object' }, description: 'verbose_json with word timestamps only' }
+                    }
+                  }
+                },
+                'text/plain': { schema: { type: 'string', description: 'text, srt or vtt' } }
+              }
+            },
+            400: error,
+            401: error,
+            404: error,
+            500: error,
+            502: error
+          }
+        }
+      },
+      '/audio/speech': {
+        post: {
+          operationId: 'createSpeech',
+          tags: ['OpenAI-compatible'],
+          summary: 'Speak text with Piper or VoiceStudioRed',
+          description: 'OpenAI\'s text-to-speech, by the engine under **Audio** on the API tab. Local: Piper speaks with the voice '
+            + 'chosen there (the request\'s `voice` and `model` are ignored; 404 while no voice is chosen); whole files only, and '
+            + 'formats other than `wav` need ffmpeg. VoiceStudioRed: the request goes on as sent, with `model` replaced by `tts-1`, '
+            + 'its alias for the active engine; `voice` is a VoiceStudioRed voice profile, `default`, or an OpenAI voice name it maps, '
+            + 'and `stream_format: "sse"` gives its event stream.',
+          security: [{ bearer: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['input'],
+                  properties: {
+                    input: { type: 'string', description: 'The text to speak' },
+                    model: { type: 'string', description: 'Ignored: the engine set on the API tab speaks', examples: ['tts-1'] },
+                    voice: { type: 'string', description: 'VoiceStudioRed: voice profile id or name, default, or an OpenAI voice name. Piper: ignored', examples: ['default'] },
+                    response_format: { type: 'string', enum: ['mp3', 'opus', 'aac', 'flac', 'wav', 'pcm'], default: 'mp3' },
+                    speed: { type: 'number', minimum: 0.25, maximum: 4 },
+                    instructions: { type: 'string' },
+                    stream_format: { type: 'string', enum: ['audio', 'sse'] }
+                  }
+                },
+                example: { input: 'Привіт!', voice: 'default', response_format: 'mp3' }
+              }
+            }
+          },
+          responses: {
+            200: { description: 'The audio', content: { 'audio/mpeg': { schema: { type: 'string', format: 'binary' } }, 'text/event-stream': { schema: { type: 'string' } } } },
+            400: error,
+            401: error,
+            404: error,
+            500: error,
+            502: error
+          }
+        }
       }
     },
     components: {

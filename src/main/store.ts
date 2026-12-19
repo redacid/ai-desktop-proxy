@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs'
-import { NO_TUNING, type HeadroomOptions, type LoginSource, type ModelTuning, type SubscriptionId } from '@shared/ipc'
+import { NO_TUNING, type HeadroomOptions, type LoginSource, type ModelTuning, type SubscriptionId, type ApiSettings } from '@shared/ipc'
 import type { AppliedRecord } from './clients/types'
 import { DEFAULT_HEADROOM_OPTIONS, normalizeHeadroomOptions } from './compressors/headroom-options'
 import { writeJsonAtomic } from './fsutil'
@@ -23,6 +23,8 @@ export interface ApiPrefs {
   jetbrains: boolean
   /** Keep the latest API requests in memory for the API tab (subscriptions/requestlog.ts). */
   logRequests: boolean
+  /** Local speech-to-text for /v1/audio/transcriptions (subscriptions/whisper.ts). */
+  transcription: ApiSettings['transcription']
 }
 
 export const DEFAULT_API_PORT = 8879
@@ -55,7 +57,8 @@ export const DEFAULT_SETTINGS: Settings = {
     enabled: false, port: DEFAULT_API_PORT, key: '', sources: { claude: 'existing', codex: 'existing', gemini: 'existing' },
     tuning: { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } },
     jetbrains: false,
-    logRequests: false
+    logRequests: false,
+    transcription: { enabled: false, engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voice: '', voicestudio: { url: 'http://127.0.0.1:3900', key: '' } }
   }
 }
 
@@ -75,7 +78,9 @@ export class AppStore {
       const defaults = structuredClone(DEFAULT_SETTINGS)
       const tuning = Object.fromEntries(Object.entries(defaults.api.tuning).map(([id, t]) =>
         [id, { ...t, ...(raw.api?.tuning?.[id as SubscriptionId] ?? {}) }])) as ApiPrefs['tuning']
-      const api = { ...defaults.api, ...(raw.api ?? {}), sources: { ...defaults.api.sources, ...(raw.api?.sources ?? {}) }, tuning }
+      const api = { ...defaults.api, ...(raw.api ?? {}), sources: { ...defaults.api.sources, ...(raw.api?.sources ?? {}) }, tuning,
+        transcription: { ...defaults.api.transcription, ...(raw.api?.transcription ?? {}),
+          voicestudio: { ...defaults.api.transcription.voicestudio, ...(raw.api?.transcription?.voicestudio ?? {}) } } }
       this.data = { ...defaults, ...rest, headroom, clients: { ...(raw.clients ?? {}) }, api }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {

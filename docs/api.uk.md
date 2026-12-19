@@ -134,6 +134,36 @@ Claude і Codex приймають `tools`. Після `finish_reason: "tool_cal
 
 **Помилки CLI** — `401` для неправильного ключа або відсутнього входу, `404` для невідомої моделі, `429` для вичерпаного ліміту, `503` для відсутнього CLI, `504` після десяти хвилин очікування й `502` для інших помилок. Останню помилку видно на вкладці API.
 
+## Мовлення: розпізнавання й синтез
+
+Картка **Audio** на вкладці API відповідає на запити OpenAI до мовлення одним із двох рушіїв, вибраних у **Answered by**: **Local: Whisper and Piper** (розпізнавання Whisper і, якщо вибрано голос, синтез Piper) або **VoiceStudioRed** (розпізнавання й синтез через власний API VoiceStudioRed).
+
+### Local Whisper
+
+`POST /v1/audio/transcriptions` працює як speech-to-text OpenAI, але відповідає локальна модель Whisper (faster-whisper через uv). Аудіо не залишає комп’ютер, підписки не використовуються. Увімкніть **Audio** на вкладці API з цим рушієм і оберіть модель; до того ендпойнт повертає `404`. Під час увімкнення або зміни моделі застосунок показує команду й після підтвердження один раз завантажує faster-whisper і модель у `~/.cache/huggingface`. Потрібен [uv](https://docs.astral.sh/uv/getting-started/installation/); якщо його немає, застосунок запропонує інструкцію зі встановлення.
+
+```bash
+curl http://127.0.0.1:8879/v1/audio/transcriptions -H "Authorization: Bearer $KEY" \
+  -F file=@note.m4a -F model=whisper-1 -F language=uk
+```
+
+Поле `model` ігнорується: відповідає модель, обрана на вкладці API. **Language** на картці задає мову для всіх запитів; з **Auto** береться мова із запиту або Whisper визначає її сам і може сплутати українську з російською, тому краще вказати мову явно. **Runs on** обирає CPU (з кількістю потоків **CPU threads**, типово 4) або відеокарту NVIDIA через CUDA (потрібен драйвер NVIDIA; вибір один раз завантажує бібліотеки CUDA, близько 1 ГБ). Відеокарти Intel і AMD faster-whisper не підтримує. Підтримуються `language`, `prompt`, `temperature` і `response_format`: `json`, `text`, `srt`, `vtt`, `verbose_json` (слова — з `timestamp_granularities[]=word`). Запити обробляються по одному. Для української краще `large-v3-turbo` або `medium`. 
+
+### Local Piper
+
+Якщо вибрано локальний рушій і **Voice (Piper)**, `POST /v1/audio/speech` озвучує [Piper](https://github.com/OHF-Voice/piper1-gpl) на цьому комп’ютері. Після вибору голосу застосунок показує команду й після підтвердження один раз завантажує Piper і голос (20–120 МБ). Українські голоси: Lada, Tetiana, Mykyta, Oleksa та триголосий `ukrainian_tts`. Говорить голос із картки, поля `voice` і `model` запиту ігноруються. Формати: `mp3` (типово), `opus`, `aac`, `flac`, `wav`, `pcm`; усі, крім `wav`, потребують ffmpeg. `speed` — від 0,25 до 4. Без вибраного голосу ендпойнт повертає `404`.
+
+### VoiceStudioRed
+
+З рушієм **VoiceStudioRed** застосунок пересилає `POST /v1/audio/transcriptions` і `POST /v1/audio/speech` на **Address** з картки (`http://127.0.0.1:3900` для настільного застосунку або HTTPS-адреса пода RunPod), разом з **API key**, якщо VoiceStudioRed його вимагає. Нічого не встановлюється; VoiceStudioRed має працювати. Поле `model` замінюється на `whisper-1` або `tts-1` — псевдоніми активних у VoiceStudioRed рушіїв (рушії, моделі й голоси обирайте в самому VoiceStudioRed), а **Language** з картки замінює мову із запиту.
+
+```bash
+curl http://127.0.0.1:8879/v1/audio/speech -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"input": "Привіт!", "voice": "default", "response_format": "mp3"}' -o hello.mp3
+```
+
+Якщо VoiceStudioRed не відповідає, API повертає `502`. Журнал запитів показує аудіо як тип і розмір.
+
 ## Журнал API
 
 [![Потоковий запит Claude та список моделей](images/requests.png)](images/requests.png)

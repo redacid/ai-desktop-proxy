@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { EFFORTS, VERBOSITY, type ApiAction, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionInfo } from '@shared/ipc'
+import { EFFORTS, VERBOSITY, type ApiAction, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionInfo, type AudioEngine, type WhisperDevice, type WhisperModel } from '@shared/ipc'
 
 const SOURCE_LABEL: Record<LoginSource, string> = {
   existing: 'Your own login',
@@ -143,6 +143,45 @@ function Subscription({ sub, tuning, locked, onSource, onTuning, act }: {
   )
 }
 
+/** VoiceStudioRed's address and key, saved when a field loses focus (not on every key). */
+function VoiceStudioFields({ value, onSave }: { value: { url: string; key: string }; onSave: (v: { url: string; key: string }) => void }): React.JSX.Element {
+  const [url, setUrl] = useState(value.url)
+  const [key, setKey] = useState(value.key)
+  useEffect(() => { setUrl(value.url); setKey(value.key) }, [value.url, value.key])
+  const save = (): void => { if (url !== value.url || key !== value.key) onSave({ url, key }) }
+  return <>
+    <label>
+      Address
+      <input type="text" value={url} placeholder="http://127.0.0.1:3900" onChange={(e) => setUrl(e.target.value)} onBlur={save} />
+    </label>
+    <label>
+      API key
+      <input type="password" value={key} placeholder="only if VoiceStudioRed asks for one" autoComplete="off"
+        onChange={(e) => setKey(e.target.value)} onBlur={save} />
+    </label>
+  </>
+}
+
+/** Piper voices offered on the card; others from huggingface.co/rhasspy/piper-voices are kept when already set. */
+const PIPER_VOICES: [string, string][] = [
+  ['uk_UA-lada-medium', 'Ukrainian: Lada (63 MB)'], ['uk_UA-tetiana-high', 'Ukrainian: Tetiana, high (114 MB)'],
+  ['uk_UA-mykyta-high', 'Ukrainian: Mykyta, high (114 MB)'], ['uk_UA-oleksa-high', 'Ukrainian: Oleksa, high (114 MB)'],
+  ['uk_UA-ukrainian_tts-medium', 'Ukrainian: three voices (77 MB)'], ['uk_UA-lada-x_low', 'Ukrainian: Lada, small (21 MB)'],
+  ['en_US-lessac-medium', 'English (US): Lessac (63 MB)'], ['en_US-amy-medium', 'English (US): Amy (63 MB)'],
+  ['de_DE-thorsten-medium', 'German: Thorsten (63 MB)'], ['pl_PL-gosia-medium', 'Polish: Gosia (63 MB)']
+]
+
+/** Common Whisper languages; the app accepts any ISO-639-1 code Whisper knows. */
+const LANGUAGES: [string, string][] = [
+  ['uk', 'Ukrainian'], ['en', 'English'], ['de', 'German'], ['pl', 'Polish'], ['fr', 'French'], ['es', 'Spanish'],
+  ['it', 'Italian'], ['pt', 'Portuguese'], ['cs', 'Czech'], ['ru', 'Russian']
+]
+
+const WHISPER_CHOICES: [WhisperModel, string][] = [
+  ['tiny', 'tiny (75 MB, fastest)'], ['base', 'base (145 MB)'], ['small', 'small (480 MB)'], ['medium', 'medium (1.5 GB)'],
+  ['large-v3-turbo', 'large-v3-turbo (1.6 GB, accurate and fast)'], ['large-v3', 'large-v3 (3 GB, most accurate)']
+]
+
 export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: () => void }): React.JSX.Element {
   const [state, setState] = useState<ApiState | null>(null)
   const [port, setPort] = useState('')
@@ -157,19 +196,28 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
   }, [])
 
   if (!state) return <section className="card">Loading…</section>
+  const t = state.transcription
 
   async function save(patch: Partial<ApiSettings>): Promise<void> {
     if (!state) return
     setBusy(true)
     setError(null)
     try {
-      const { enabled, sources, tuning, jetbrains, logRequests } = state
-      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, logRequests, ...patch })
+      const { enabled, sources, tuning, jetbrains, logRequests, transcription } = state
+      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, logRequests, transcription, ...patch })
       setState(result.state)
       setPort(String(result.state.port))
       if (result.error) setError(result.error)
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
     finally { setBusy(false) }
+  }
+
+  /** Turning Whisper on or picking a new model, device or engine downloads first; its output goes to the install log. */
+  async function transcription(patch: Partial<ApiSettings['transcription']>): Promise<void> {
+    if (!state) return
+    const next = { ...state.transcription, ...patch }
+    if (next.enabled && next.engine === 'whisper' && ('enabled' in patch || 'model' in patch || 'device' in patch || 'engine' in patch || ('voice' in patch && next.voice))) onLogStart()
+    await save({ transcription: next })
   }
 
   async function act(action: ApiAction): Promise<void> {
@@ -262,6 +310,90 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
         </p>
       </section>
     )}
+    <section className="card transcription">
+      <header>
+        <span className={`dot ${!t.enabled || !state.enabled ? 'unknown' : 'ok'}`} />
+        <h2>Audio</h2>
+        <label className="switch" title={t.enabled ? 'Stop answering speech requests' : 'Answer speech requests'}>
+          <input type="checkbox" checked={t.enabled} disabled={locked}
+            onChange={(e) => void transcription({ enabled: e.target.checked })} />
+          <span />
+        </label>
+      </header>
+      <p className="detail">
+        Answers OpenAI&apos;s speech-to-text (<code>POST /v1/audio/transcriptions</code>) and text-to-speech
+        (<code>POST /v1/audio/speech</code>) on this computer: with a local Whisper model (speech-to-text only; run by uv with
+        faster-whisper, downloaded once after you confirm) or by forwarding to VoiceStudioRed&apos;s own API.
+      </p>
+      <fieldset className="tuning" disabled={locked}>
+        <legend>Engine</legend>
+        <label>
+          Answered by
+          <select value={t.engine} onChange={(e) => void transcription({ engine: e.target.value as AudioEngine })}>
+            <option value="whisper">Local: Whisper and Piper</option>
+            <option value="voicestudio">VoiceStudioRed (speech-to-text and text-to-speech)</option>
+          </select>
+        </label>
+        <label>
+          Language
+          <select value={t.language} onChange={(e) => void transcription({ language: e.target.value })}>
+            <option value="">Auto (the request&apos;s, or detected)</option>
+            {t.language && !LANGUAGES.some(([code]) => code === t.language) && <option value={t.language}>{t.language}</option>}
+            {LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          </select>
+        </label>
+        {t.engine === 'whisper' ? <>
+          <label>
+            Model
+            <select value={t.model} onChange={(e) => void transcription({ model: e.target.value as WhisperModel })}>
+              {WHISPER_CHOICES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <label>
+            Runs on
+            <select value={t.device} onChange={(e) => void transcription({ device: e.target.value as WhisperDevice })}>
+              <option value="cpu">CPU</option>
+              <option value="cuda" disabled={!state.hardware.gpu && t.device !== 'cuda'}>
+                {state.hardware.gpu ? `GPU: ${state.hardware.gpu}` : 'NVIDIA GPU (none found)'}
+              </option>
+            </select>
+          </label>
+          {t.device === 'cpu' && (
+            <label>
+              CPU threads
+              <select value={t.threads} onChange={(e) => void transcription({ threads: Number(e.target.value) })}>
+                <option value={0}>Default (4)</option>
+                {Array.from({ length: state.hardware.cpus }, (_, i) => i + 1).map((n) =>
+                  <option key={n} value={n}>{n}{n === state.hardware.cpus ? ' (all)' : ''}</option>)}
+              </select>
+            </label>
+          )}
+          <label>
+            Voice (Piper)
+            <select value={t.voice} onChange={(e) => void transcription({ voice: e.target.value })}>
+              <option value="">Off (no text-to-speech)</option>
+              {t.voice && !PIPER_VOICES.some(([id]) => id === t.voice) && <option value={t.voice}>{t.voice}</option>}
+              {PIPER_VOICES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+        </> : <VoiceStudioFields value={t.voicestudio} onSave={(voicestudio) => void transcription({ voicestudio })} />}
+      </fieldset>
+      <p className="detail small">
+        {t.engine === 'whisper' ? <>
+          The model set here answers every request; the request&apos;s own <code>model</code> (e.g. <code>whisper-1</code>) is ignored.
+          Bigger models are more accurate, slower and need more memory; one recording is transcribed at a time.
+          More CPU threads finish sooner but slow the rest of the computer meanwhile. The GPU needs an NVIDIA card and its driver;
+          choosing it downloads the CUDA libraries (about 1 GB) once. Text-to-speech uses Piper with the voice set here
+          (the request&apos;s <code>voice</code> is ignored); each voice is downloaded once after you confirm, and formats other than
+          WAV need ffmpeg.
+        </> : <>
+          Requests go to VoiceStudioRed with its API key; the request&apos;s <code>model</code> is replaced by the alias of the engine
+          active in VoiceStudioRed (pick engines and voices there), and <code>voice</code> is passed on as sent. VoiceStudioRed
+          must be running; its desktop app listens on <code>http://127.0.0.1:3900</code>, a RunPod pod on its HTTPS address.
+        </>}
+        {' '}Detection can mistake close languages (Ukrainian for Russian): set the language you speak.
+      </p>
+    </section>
     {error && <p className="error">{error}</p>}
     {state.subscriptions.map((sub) => (
       <Subscription key={sub.id} sub={sub} locked={locked} tuning={state.tuning[sub.id]}

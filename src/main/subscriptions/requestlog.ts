@@ -17,7 +17,7 @@ export const MAX_BODY_CHARS = 256 * 1024
 const current = new AsyncLocalStorage<ApiRequestEntry>()
 
 /** Records where the request now being answered went; a no-op outside a logged request. */
-export function noteRoute(model: string, via: 'proxy' | 'direct'): void {
+export function noteRoute(model: string, via: 'proxy' | 'direct' | 'local'): void {
   const entry = current.getStore()
   if (entry) Object.assign(entry, { ranModel: model, via })
 }
