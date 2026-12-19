@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { EFFORTS, VERBOSITY, type ApiAction, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionInfo } from '@shared/ipc'
+import { EFFORTS, VERBOSITY, type ApiAction, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionInfo, type WhisperModel } from '@shared/ipc'
 
 const SOURCE_LABEL: Record<LoginSource, string> = {
   existing: 'Your own login',
@@ -143,6 +143,11 @@ function Subscription({ sub, tuning, locked, onSource, onTuning, act }: {
   )
 }
 
+const WHISPER_CHOICES: [WhisperModel, string][] = [
+  ['tiny', 'tiny (75 MB, fastest)'], ['base', 'base (145 MB)'], ['small', 'small (480 MB)'], ['medium', 'medium (1.5 GB)'],
+  ['large-v3-turbo', 'large-v3-turbo (1.6 GB, accurate and fast)'], ['large-v3', 'large-v3 (3 GB, most accurate)']
+]
+
 export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: () => void }): React.JSX.Element {
   const [state, setState] = useState<ApiState | null>(null)
   const [port, setPort] = useState('')
@@ -163,13 +168,21 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
     setBusy(true)
     setError(null)
     try {
-      const { enabled, sources, tuning, jetbrains, logRequests } = state
-      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, logRequests, ...patch })
+      const { enabled, sources, tuning, jetbrains, logRequests, transcription } = state
+      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, logRequests, transcription, ...patch })
       setState(result.state)
       setPort(String(result.state.port))
       if (result.error) setError(result.error)
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
     finally { setBusy(false) }
+  }
+
+  /** A change that turns transcription on or picks a new model downloads it first; its output goes to the install log. */
+  async function transcription(patch: Partial<ApiSettings['transcription']>): Promise<void> {
+    if (!state) return
+    const next = { ...state.transcription, ...patch }
+    if (next.enabled) onLogStart()
+    await save({ transcription: next })
   }
 
   async function act(action: ApiAction): Promise<void> {
@@ -262,6 +275,34 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
         </p>
       </section>
     )}
+    <section className="card transcription">
+      <header>
+        <span className={`dot ${!state.transcription.enabled || !state.enabled ? 'unknown' : 'ok'}`} />
+        <h2>Audio transcription</h2>
+        <label className="switch" title={state.transcription.enabled ? 'Stop answering transcription requests' : 'Download Whisper and answer transcription requests'}>
+          <input type="checkbox" checked={state.transcription.enabled} disabled={locked}
+            onChange={(e) => void transcription({ enabled: e.target.checked })} />
+          <span />
+        </label>
+      </header>
+      <p className="detail">
+        Answers <code>POST /v1/audio/transcriptions</code> (OpenAI&apos;s speech-to-text) with a local Whisper model on this computer,
+        run by uv with faster-whisper. The audio never leaves the computer. Turning it on downloads the model once, after you confirm.
+      </p>
+      <fieldset className="tuning" disabled={locked}>
+        <legend>Whisper</legend>
+        <label>
+          Model
+          <select value={state.transcription.model} onChange={(e) => void transcription({ model: e.target.value as WhisperModel })}>
+            {WHISPER_CHOICES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+      </fieldset>
+      <p className="detail small">
+        The model set here answers every request; the request&apos;s own <code>model</code> (e.g. <code>whisper-1</code>) is ignored.
+        Bigger models are more accurate, slower and need more memory; one recording is transcribed at a time.
+      </p>
+    </section>
     {error && <p className="error">{error}</p>}
     {state.subscriptions.map((sub) => (
       <Subscription key={sub.id} sub={sub} locked={locked} tuning={state.tuning[sub.id]}

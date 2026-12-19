@@ -134,6 +134,17 @@ Claude і Codex приймають `tools`. Після `finish_reason: "tool_cal
 
 **Помилки CLI** — `401` для неправильного ключа або відсутнього входу, `404` для невідомої моделі, `429` для вичерпаного ліміту, `503` для відсутнього CLI, `504` після десяти хвилин очікування й `502` для інших помилок. Останню помилку видно на вкладці API.
 
+## Розпізнавання мовлення
+
+`POST /v1/audio/transcriptions` працює як speech-to-text OpenAI, але відповідає локальна модель Whisper (faster-whisper через uv). Аудіо не залишає комп’ютер, підписки не використовуються. Увімкніть **Audio transcription** на вкладці API й оберіть модель; до того ендпойнт повертає `404`. Під час увімкнення або зміни моделі застосунок показує команду й після підтвердження один раз завантажує faster-whisper і модель у `~/.cache/huggingface`. Потрібен [uv](https://docs.astral.sh/uv/getting-started/installation/); якщо його немає, застосунок запропонує інструкцію зі встановлення.
+
+```bash
+curl http://127.0.0.1:8879/v1/audio/transcriptions -H "Authorization: Bearer $KEY" \
+  -F file=@note.m4a -F model=whisper-1 -F language=uk
+```
+
+Поле `model` ігнорується: відповідає модель, обрана на вкладці API. Підтримуються `language`, `prompt`, `temperature` і `response_format`: `json`, `text`, `srt`, `vtt`, `verbose_json` (слова — з `timestamp_granularities[]=word`). Запити обробляються по одному. Для української краще `large-v3-turbo` або `medium`.
+
 ## Журнал API
 
 [![Потоковий запит Claude та список моделей](images/requests.png)](images/requests.png)

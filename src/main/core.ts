@@ -37,6 +37,7 @@ import { SubscriptionApi, validateApiSettings, type ApiExposure } from './subscr
 import { ACP_PACKAGES, JetbrainsAgents } from './subscriptions/jetbrains'
 import { SUBSCRIPTIONS } from './subscriptions/cli'
 import { Subscriptions } from './subscriptions/logins'
+import { Whisper, whisperArgs, WHISPER_PACKAGE, WHISPER_SCRIPT } from './subscriptions/whisper'
 
 const UV_GUIDE = 'https://docs.astral.sh/uv/getting-started/installation/'
 
@@ -126,6 +127,7 @@ export class Core extends EventEmitter {
       exposure: opts.exposure,
       // A desktop's IDE: the server build has no JetBrains IDE next to it.
       jetbrains: opts.exposure ? undefined : new JetbrainsAgents({ home: opts.home, root: join(opts.userData, 'jetbrains') }),
+      whisper: new Whisper(findUv),
       // Through our proxy only while our service holds the port the tool would use (and, for the HTTPS proxy, its CA
       // exists): otherwise the request goes direct, as it would with the proxy off.
       route: async (id) => {
@@ -429,9 +431,35 @@ export class Core extends EventEmitter {
         + '\n\nClaude Agent gets the API key in those files; remove the agents here to take it out again.', 'Add agents')
       if (!ok) return { ok: true, state: await this.subscriptionApi.state() }
     }
+    const was = this.store.settings.api.transcription
+    const { transcription } = input
+    if (transcription.enabled && (!was.enabled || was.model !== transcription.model)) {
+      const error = await this.prepareWhisper(transcription.model)
+      if (error !== null) return error ? { ok: false, error, state: await this.subscriptionApi.state() } : { ok: true, state: await this.subscriptionApi.state() }
+    }
     await this.subscriptionApi.save(input)
     const state = await this.subscriptionApi.state()
     return state.error ? { ok: false, error: state.error, state } : { ok: true, state }
+  }
+
+  /**
+   * Downloads faster-whisper and the chosen model before audio transcription is turned on, after a confirmation
+   * that names the command. Null when ready, '' when declined, otherwise the error.
+   */
+  private async prepareWhisper(model: string): Promise<string | null> {
+    const missing = await this.requireUv('the local Whisper')
+    if (missing) return missing
+    const uv = (await findUv())!
+    const args = whisperArgs(['fetch', model])
+    const command = `${uv} ${args.slice(0, args.indexOf('-c')).join(' ')} -c <script> fetch ${model}`
+    const ok = await this.ui.confirm('Turn on audio transcription?',
+      `Downloads ${WHISPER_PACKAGE} (Python, run by uv) and the Whisper model "${model}" into ~/.cache/huggingface, then answers `
+      + `POST /v1/audio/transcriptions on this computer. Runs:\n${command}\n\nwith this script (the same one transcribes each request):\n${WHISPER_SCRIPT.trim()}`,
+      'Download and turn on')
+    if (!ok) return ''
+    this.installLog(`$ ${command}`)
+    const code = await runStreaming(uv, args, this.installLog)
+    return code === 0 ? null : `Downloading Whisper failed (exit code ${code}); see the install log`
   }
 
   /** Installs a subscription tool with npm into ~/.local, after a confirmation that names the command. */

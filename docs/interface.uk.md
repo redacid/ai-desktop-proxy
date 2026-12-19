@@ -35,7 +35,7 @@
 
 [![Адреса локального API, ключ і картки трьох підписок](images/api.png)](images/api.png)
 
-Увімкніть **Local API**, оберіть профіль у **Login** і перевірте стан входу. Скопіюйте **Base URL** та **API key** у клієнт. **New key** скасовує старий ключ. **Docs** відкриває Swagger UI. Для IDE ввімкніть **JetBrains agents**.
+Увімкніть **Local API**, оберіть профіль у **Login** і перевірте стан входу. Скопіюйте **Base URL** та **API key** у клієнт. **New key** скасовує старий ключ. **Docs** відкриває Swagger UI. Для IDE ввімкніть **JetBrains agents**. **Audio transcription** відповідає на `POST /v1/audio/transcriptions` локальною моделлю Whisper.
 
 **Model settings** задає параметри для запитів через CLI. Прямі запити Claude оминають ці параметри та headroom. [Приклади й налаштування API](api.uk.md).
 

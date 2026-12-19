@@ -193,6 +193,63 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
             ...agentErrors
           }
         }
+      },
+      '/audio/transcriptions': {
+        post: {
+          operationId: 'createTranscription',
+          tags: ['OpenAI-compatible'],
+          summary: 'Transcribe audio with a local Whisper model',
+          description: 'OpenAI\'s speech-to-text, answered on this computer by faster-whisper with the model chosen on the API tab '
+            + '(the request\'s `model` is ignored). Off until **Audio transcription** is turned on there; then 404. One recording is '
+            + 'transcribed at a time; others wait. `verbose_json` gives segments, and words with `timestamp_granularities[]=word`.',
+          security: [{ bearer: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'multipart/form-data': {
+                schema: {
+                  type: 'object',
+                  required: ['file'],
+                  properties: {
+                    file: { type: 'string', format: 'binary', description: 'The audio: any format ffmpeg reads (mp3, wav, m4a, webm, ogg, flac…), up to 32 MiB' },
+                    model: { type: 'string', description: 'Ignored (logged only); e.g. whisper-1', examples: ['whisper-1'] },
+                    language: { type: 'string', description: 'ISO-639-1 code; detected when left out', examples: ['uk'] },
+                    prompt: { type: 'string', description: 'Text that guides spelling and style' },
+                    response_format: { type: 'string', enum: ['json', 'text', 'srt', 'verbose_json', 'vtt'], default: 'json' },
+                    temperature: { type: 'number', minimum: 0, maximum: 1 },
+                    'timestamp_granularities[]': { type: 'array', items: { type: 'string', enum: ['segment', 'word'] } }
+                  }
+                }
+              }
+            }
+          },
+          responses: {
+            200: {
+              description: 'The transcript',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['text'],
+                    properties: {
+                      text: { type: 'string' },
+                      task: { type: 'string', description: 'verbose_json only' },
+                      language: { type: 'string', description: 'verbose_json only: the detected or given language code' },
+                      duration: { type: 'number', description: 'verbose_json only: seconds' },
+                      segments: { type: 'array', items: { type: 'object' }, description: 'verbose_json only' },
+                      words: { type: 'array', items: { type: 'object' }, description: 'verbose_json with word timestamps only' }
+                    }
+                  }
+                },
+                'text/plain': { schema: { type: 'string', description: 'text, srt or vtt' } }
+              }
+            },
+            400: error,
+            401: error,
+            404: error,
+            500: error
+          }
+        }
       }
     },
     components: {

@@ -125,7 +125,7 @@ describe('ApiServer', () => {
     }
     expect(spec.openapi).toBe('3.1.0')
     expect(spec.servers[0].url).toBe(url)
-    expect(Object.keys(spec.paths)).toEqual(['/models', '/chat/completions', '/messages', '/messages/count_tokens', '/responses'])
+    expect(Object.keys(spec.paths)).toEqual(['/models', '/chat/completions', '/messages', '/messages/count_tokens', '/responses', '/audio/transcriptions'])
     for (const path of ['/messages', '/messages/count_tokens']) {
       expect(spec.paths[path]).toMatchObject({ post: { parameters: expect.arrayContaining([
         expect.objectContaining({ name: 'anthropic-beta', in: 'header' })
@@ -189,3 +189,49 @@ describe('ApiServer', () => {
     await expect(other.start(server!.port!)).rejects.toMatchObject({ code: 'EADDRINUSE' })
   })
 })
+
+describe('POST /v1/audio/transcriptions', () => {
+  const audio = (fields: Record<string, string>): FormData => {
+    const form = new FormData()
+    form.set('file', new Blob([Buffer.from('RIFFdata')], { type: 'audio/wav' }), 'note.wav')
+    for (const [k, v] of Object.entries(fields)) form.append(k, v)
+    return form
+  }
+  const send = (url: string, form: FormData): Promise<Response> =>
+    fetch(`${url}/audio/transcriptions`, { method: 'POST', headers: { authorization: `Bearer ${KEY}` }, body: form })
+
+  it('answers with the Whisper model set in the app, in the asked format, and logs the fields instead of the audio', async () => {
+    let model: string | null = null
+    const calls: { model: string; size: number; name: string; language: string; words: boolean }[] = []
+    server = new ApiServer({
+      key: () => KEY, answer: async () => { throw new Error('not used') }, models: async () => [],
+      transcription: () => model,
+      transcribe: async (m, data, name, opts) => {
+        calls.push({ model: m, size: data.length, name, language: opts.language, words: opts.words })
+        return { language: 'uk', duration: 1, segments: [{ id: 0, start: 0, end: 1, text: ' Привіт', tokens: [], temperature: 0, avg_logprob: 0, compression_ratio: 1, no_speech_prob: 0, words: [{ word: ' Привіт', start: 0, end: 1 }] }] }
+      }
+    } as ConstructorParameters<typeof ApiServer>[0])
+    server.log.enabled = true
+    await server.start(0)
+    const url = `http://127.0.0.1:${server.port}/v1`
+    const off = await send(url, audio({ model: 'whisper-1' }))
+    expect(off.status).toBe(404)
+    expect(((await off.json()) as { error: { message: string } }).error.message).toMatch(/turn it on on the API tab/)
+    model = 'small'
+    const json = await send(url, audio({ model: 'whisper-1', language: 'UK' }))
+    expect(await json.json()).toEqual({ text: 'Привіт' })
+    expect(calls[0]).toEqual({ model: 'small', size: 8, name: 'note.wav', language: 'uk', words: false })
+    const srt = await send(url, audio({ response_format: 'srt' }))
+    expect(srt.headers.get('content-type')).toContain('text/plain')
+    expect(await srt.text()).toBe('1\n00:00:00,000 --> 00:00:01,000\nПривіт\n')
+    const verbose = await (await send(url, audio({ response_format: 'verbose_json', 'timestamp_granularities[]': 'word' }))).json() as { words: unknown[]; segments?: unknown }
+    expect(verbose.words).toHaveLength(1)
+    expect(verbose.segments).toBeUndefined()
+    expect(calls[2].words).toBe(true)
+    expect((await send(url, audio({ response_format: 'mp3' }))).status).toBe(400)
+    expect((await send(url, audio({ language: '--help' }))).status).toBe(400)
+    const entry = server.log.list().find((e) => e.status === 200 && e.model === 'whisper-1')!
+    expect(entry.request).toBe('file: note.wav (8 bytes, audio/wav)\nmodel: whisper-1\nlanguage: UK')
+  })
+})
+

@@ -301,7 +301,12 @@ export interface ApiSettings {
   jetbrains: boolean
   /** Keep the latest requests in memory and show them on the API tab (requestlog.ts). */
   logRequests: boolean
+  /** POST /v1/audio/transcriptions with a local Whisper model (whisper.ts). */
+  transcription: { enabled: boolean; model: WhisperModel }
 }
+
+/** faster-whisper model names, smallest first. */
+export type WhisperModel = 'tiny' | 'base' | 'small' | 'medium' | 'large-v3' | 'large-v3-turbo'
 
 /** One request to the API in the request log. Bodies are cut to 256 KiB; the *Chars fields give the full size. */
 export interface ApiRequestEntry {
@@ -318,7 +323,7 @@ export interface ApiRequestEntry {
   /** The model the tool ran with (after the API tab's default and the Codex fallback); null when no tool ran. */
   ranModel: string | null
   /** Whether the tool's own requests went through mitmproxy or straight to the provider. */
-  via: 'proxy' | 'direct' | null
+  via: 'proxy' | 'direct' | 'local' | null
   stream: boolean
   /** Functions the caller offered. */
   tools: number

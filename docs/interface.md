@@ -78,6 +78,7 @@ See [Tools](tools.md) for what each tool does and what its buttons change.
 | Base URL, API key | What other programs need; **Copy**, **Show**, and **New key** (the old one stops working) |
 | Port | Where the API listens (8879 by default) |
 | JetBrains agents | Adds Codex and Claude Agent that answer through the API to JetBrains AI Assistant and, when installed, JetBrains AIR (desktop only); see [JetBrains AI Assistant](api.md#coding-agents-claude-code-codex-jetbrains-ai-assistant-and-air) |
+| Audio transcription | Answers `POST /v1/audio/transcriptions` with a local Whisper model chosen under **Model**; turning it on or picking another model downloads it after a confirmation; see [Audio transcription](api.md#audio-transcription) |
 | Subscription cards | Claude Code, Codex CLI and Gemini CLI: installed version, login state and the models the API accepts |
 | Login | **Your own login** (what the tool uses for you) or **The app's login** (a separate account) |
 | Log in / Log out | For the app's login: a link to open and, for Claude and Gemini, a code to paste back |

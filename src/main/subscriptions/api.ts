@@ -7,6 +7,7 @@ import type { JetbrainsAgents } from './jetbrains'
 import type { Subscriptions } from './logins'
 import { noteRoute } from './requestlog'
 import { ApiServer, newKey } from './server'
+import { Whisper, WHISPER_MODELS } from './whisper'
 
 /** How long a subscription check (versions, logins, Codex's models) stays fresh. */
 const INFO_TTL_MS = 60_000
@@ -18,6 +19,7 @@ export function validateApiSettings(s: ApiSettings, taken: { port: number; what:
   if (!Number.isInteger(s.port) || s.port < 1024 || s.port > 65535) return 'API port must be a whole number from 1024 to 65535'
   if (typeof s.jetbrains !== 'boolean') return 'invalid JetBrains agents setting'
   if (typeof s.logRequests !== 'boolean') return 'invalid request log setting'
+  if (typeof s.transcription?.enabled !== 'boolean' || !WHISPER_MODELS.includes(s.transcription.model)) return 'invalid audio transcription setting'
   const clash = taken.find((t) => t.port === s.port)
   if (clash) return `the API port is already used by ${clash.what}`
   for (const id of SUBSCRIPTION_IDS) {
@@ -55,6 +57,8 @@ export interface SubscriptionApiDeps {
   exposure?: ApiExposure
   /** Desktop only: the JetBrains agents' entries, kept in step with the settings. */
   jetbrains?: JetbrainsAgents
+  /** Runs the local Whisper for /v1/audio/transcriptions. */
+  whisper?: Whisper
 }
 
 export interface ApiExposure {
@@ -80,6 +84,11 @@ export class SubscriptionApi extends EventEmitter {
       anthropicApiKey: process.env.ADP_ANTHROPIC_API_KEY,
       version: deps.version,
       allowedHosts: deps.exposure?.allowedHosts,
+      transcription: () => { const t = this.deps.prefs().transcription; return t.enabled && this.deps.whisper ? t.model : null },
+      transcribe: (model, audio, filename, opts) => {
+        noteRoute(`whisper/${model}`, 'local')
+        return this.deps.whisper!.transcribe(model, audio, filename, opts)
+      },
       models: async () => (await this.subscriptionInfos()).flatMap((s) =>
         s.program && s.loggedIn !== false ? [{ id: s.id, owner: s.id }, ...s.models.map((m) => ({ id: m.id, owner: s.id }))] : []),
       answer: async (id, model, messages, onDelta, signal, mcpUrl) => {
@@ -199,7 +208,8 @@ export class SubscriptionApi extends EventEmitter {
       const { model, effort, verbosity, fast } = settings.tuning[id]
       return [id, { model, effort, verbosity, fast }]
     })) as Record<SubscriptionId, ModelTuning>
-    await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning, jetbrains: settings.jetbrains, logRequests: settings.logRequests })
+    await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning, jetbrains: settings.jetbrains, logRequests: settings.logRequests,
+      transcription: { enabled: settings.transcription.enabled, model: settings.transcription.model } })
     this.server.log.enabled = settings.logRequests
     this.infos = null
     if (prefs.enabled !== settings.enabled || prefs.port !== settings.port || (settings.enabled && !this.server.listening)) await this.apply()

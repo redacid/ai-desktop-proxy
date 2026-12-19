@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import type { ApiRequestEntry, SubscriptionId } from '@shared/ipc'
+import type { ApiRequestEntry, SubscriptionId, WhisperModel } from '@shared/ipc'
 import { CliError, MODEL_NAME, SUBSCRIPTION_IDS, type Answer, type ChatImage, type ChatTurn } from './cli'
 import { ToolBridge, callerFolder, type ClientTool, type ToolResult } from './bridge'
 import { anthropicWriter, countTokens, readAnthropic } from './anthropic'
@@ -10,6 +10,7 @@ import { openApiSpec, swaggerPage } from './openapi'
 import { clip, noteRoute, RequestLog } from './requestlog'
 import { readResponses, responsesWriter } from './responses'
 import { FUNCTION_NAME, readImage, sendJson, startStream, type Part, type Writer } from './wire'
+import { formatTranscript, RESPONSE_FORMATS, type ResponseFormat, type TranscribeOptions, type Transcript } from './whisper'
 
 export { readImage }
 
@@ -47,6 +48,9 @@ export interface ServerDeps {
   allowedHosts?: string[]
   /** How long a function-calling session waits for its caller (tests shorten it). */
   bridgeIdleMs?: number
+  /** The Whisper model set on the API tab, or null while audio transcription is off. */
+  transcription?: () => WhisperModel | null
+  transcribe?: (model: WhisperModel, audio: Buffer, filename: string, opts: TranscribeOptions) => Promise<Transcript>
 }
 
 export const newKey = (): string => `adp-${randomBytes(24).toString('base64url')}`
@@ -347,6 +351,7 @@ export class ApiServer extends EventEmitter {
       if (req.method === 'POST' && path === '/v1/chat/completions') return await this.chat(req, res)
       if (req.method === 'POST' && messagesPath) return await this.messages(req, res, path)
       if (req.method === 'POST' && path === '/v1/responses') return await this.responses(req, res)
+      if (req.method === 'POST' && path === '/v1/audio/transcriptions') return await this.transcription(req, res)
       apiError(res, 404, `No route for ${req.method} ${path}`, 'invalid_request_error', 'not_found')
     } catch (err) {
       if (!res.headersSent) apiError(res, 400, (err as Error).message)
@@ -432,6 +437,53 @@ export class ApiServer extends EventEmitter {
     const read = readResponses(body)
     if (typeof read === 'string') return apiError(res, 400, read)
     await this.serve(res, target, read.messages, read.tools, responsesWriter(res, body.stream === true, body.model as string, read.routes))
+  }
+
+  /** OpenAI's transcription request (multipart/form-data), answered by the local Whisper (whisper.ts). */
+  private async transcription(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const model = this.deps.transcription?.() ?? null
+    if (!model || !this.deps.transcribe) {
+      return apiError(res, 404, 'Audio transcription is off: turn it on on the API tab of AI Desktop Proxy', 'invalid_request_error', 'not_found')
+    }
+    const type = req.headers['content-type'] ?? ''
+    if (!type.startsWith('multipart/form-data')) return apiError(res, 400, 'send the audio as multipart/form-data with a "file" field')
+    const raw = await readBody(req)
+    const form = await new Request('http://127.0.0.1/', { method: 'POST', headers: { 'content-type': type }, body: new Uint8Array(raw) }).formData()
+      .catch(() => { throw new Error('body is not valid multipart/form-data') })
+    const field = (name: string): string => { const v = form.get(name); return typeof v === 'string' ? v.trim() : '' }
+    const entry = logged.get(res)
+    if (entry) {
+      // The audio itself is not text: the log shows the fields and the file's name and size.
+      const fields = [...form.entries()].map(([k, v]) => `${k}: ${typeof v === 'string' ? v : `${v.name} (${v.size} bytes, ${v.type || 'no type'})`}`).join('\n')
+      Object.assign(entry, { request: clip('', fields), requestChars: raw.length, model: field('model') || null })
+    }
+    const file = form.get('file')
+    if (!(file instanceof Blob) || !file.size) return apiError(res, 400, 'the "file" field with the audio is missing or empty')
+    const format = (field('response_format') || 'json') as ResponseFormat
+    if (!RESPONSE_FORMATS.includes(format)) return apiError(res, 400, `response_format must be one of ${RESPONSE_FORMATS.join(', ')}`)
+    const language = field('language').toLowerCase()
+    if (language && !/^[a-z]{2,3}$/.test(language)) return apiError(res, 400, 'language must be an ISO-639-1 code such as "en" or "uk"')
+    const temperature = field('temperature') === '' ? null : Number(field('temperature'))
+    if (temperature !== null && !(temperature >= 0 && temperature <= 1)) return apiError(res, 400, 'temperature must be from 0 to 1')
+    const granularities = [...form.getAll('timestamp_granularities[]'), ...form.getAll('timestamp_granularities')].map(String)
+    const words = format === 'verbose_json' && granularities.includes('word')
+    const stop = new AbortController()
+    res.on('close', () => { if (!res.writableFinished) stop.abort() })
+    let transcript: Transcript
+    try {
+      transcript = await this.deps.transcribe(model, Buffer.from(await file.arrayBuffer()), file instanceof File ? file.name : '', {
+        language, prompt: field('prompt'), temperature, words, signal: stop.signal
+      })
+    } catch (err) {
+      if (stop.signal.aborted) return
+      this.lastError = (err as Error).message
+      return apiError(res, 500, (err as Error).message, 'server_error')
+    }
+    this.served++
+    const body = formatTranscript(transcript, format, words, !granularities.length || granularities.includes('segment'))
+    if (typeof body !== 'string') return sendJson(res, 200, body)
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': Buffer.byteLength(body) })
+    res.end(body)
   }
 
   private async body<T>(req: IncomingMessage, res: ServerResponse): Promise<{ body: T; raw: Buffer } | null> {

@@ -256,7 +256,8 @@ The app does not download images from web addresses (`https://…`); send the im
 Claude Code gets the images inside its prompt; Codex gets them as files attached to the prompt, written into the
 request's own temporary folder and deleted with it. Gemini models answer images with an error for now.
 
-**CLI limits.** Audio and file parts are refused with an error. `temperature`, `max_tokens`, `reasoning_effort` and
+**CLI limits.** Audio and file parts in chat messages are refused with an error (for speech-to-text see
+[Audio transcription](#audio-transcription)). `temperature`, `max_tokens`, `reasoning_effort` and
 similar options are accepted but ignored: the tools do not take them, or they are set on the API tab (see
 [Model settings](#model-settings)). Claude Code streams
 its answer as it writes; Codex and Gemini CLI send it in one piece at the end. Token counts come from the tools
@@ -265,6 +266,29 @@ its answer as it writes; Codex and Gemini CLI send it in one piece at the end. T
 **Errors** come back in OpenAI's format: `401` for a wrong key or a subscription that is not logged in, `429` when
 its usage limit is reached, `404` for an unknown model, `503` when the tool is not installed, `504` after 10 minutes
 without an answer, `502` for anything else. The tab shows the last error.
+
+### Audio transcription
+
+`POST /v1/audio/transcriptions` is OpenAI's speech-to-text, answered on this computer by a local Whisper model
+([faster-whisper](https://github.com/SYSTRAN/faster-whisper), run by uv). The audio never leaves the computer and no
+subscription is used. It is off until you turn on **Audio transcription** on the API tab and pick a model there; until
+then the endpoint answers `404`. Turning it on (or picking another model) shows the command and downloads faster-whisper
+and the model once into `~/.cache/huggingface`, after you confirm. It needs [uv](https://docs.astral.sh/uv/getting-started/installation/); without it the app offers its installation guide.
+
+```bash
+curl http://127.0.0.1:8879/v1/audio/transcriptions -H "Authorization: Bearer $KEY" \
+  -F file=@note.m4a -F model=whisper-1 -F language=uk
+```
+
+- `file` (required): any format ffmpeg reads (mp3, wav, m4a, webm, ogg, flac…), up to 32 MB.
+- `model` is ignored: the model chosen on the API tab answers every request. The request log shows both.
+- `language` (ISO-639-1 code, detected when left out), `prompt`, `temperature` (0 to 1).
+- `response_format`: `json` (default, `{"text": …}`), `text`, `srt`, `vtt` or `verbose_json` (language, duration,
+  segments; words with `timestamp_granularities[]=word`).
+
+Models, smallest first: `tiny`, `base`, `small` (default), `medium`, `large-v3-turbo` (accurate and still fast) and
+`large-v3`. One recording is transcribed at a time; the rest wait. The model loads for each request, which adds a few
+seconds. `POST /v1/audio/translations` and text-to-speech are not supported.
 
 ### Request log
 
