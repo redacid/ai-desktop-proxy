@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { formatTranscript, Whisper, WHISPER_AV, WHISPER_PACKAGE, type Exec, type Transcript } from './whisper'
+import { formatTranscript, Whisper, WHISPER_AV, WHISPER_CUDA, WHISPER_PACKAGE, type Exec, type Transcript } from './whisper'
 
 const transcript: Transcript = {
   language: 'uk', duration: 3.5,
@@ -20,21 +20,30 @@ describe('Whisper', () => {
       return { code: 0, stdout: `progress\n${JSON.stringify(transcript)}\n`, stderr: '' }
     }
     const whisper = new Whisper(async () => '/fake/uv', exec)
-    const result = await whisper.transcribe('small', Buffer.from('RIFF'), 'note.WAV', { language: 'uk', prompt: '-p', temperature: 0.2, words: true })
+    const result = await whisper.transcribe({ model: 'small', device: 'cpu', threads: 8, language: '' }, Buffer.from('RIFF'), 'note.WAV', { language: 'uk', prompt: '-p', temperature: 0.2, words: true })
     expect(result).toEqual(transcript)
     expect(seen.slice(0, 9)).toEqual(['run', '--no-project', '--quiet', '--python', '3.12', '--with', WHISPER_PACKAGE, '--with', WHISPER_AV])
-    expect(seen.slice(-7, -5)).toEqual(['transcribe', 'small'])
+    expect(seen.slice(-9, -5)).toEqual(['transcribe', 'small', 'cpu', '8'])
+    expect(seen.slice(0, seen.indexOf('-c')).join(' ')).not.toContain('nvidia')
     expect(seen.at(-5)).toMatch(/audio\.wav$/)
     expect(seen.slice(-4)).toEqual(['uk', '-p', '0.2', '1'])
     expect(audio).toBe('RIFF')
     expect(existsSync(seen.at(-5)!)).toBe(false)
   })
 
+  it('adds the CUDA libraries for the GPU', async () => {
+    let seen: string[] = []
+    const whisper = new Whisper(async () => '/fake/uv', async (_c, args) => { seen = args; return { code: 0, stdout: JSON.stringify(transcript), stderr: '' } })
+    await whisper.transcribe({ model: 'large-v3-turbo', device: 'cuda', threads: 0, language: '' }, Buffer.from('x'), 'a.ogg', { language: '', prompt: '', temperature: null, words: false })
+    for (const lib of WHISPER_CUDA) expect(seen).toContain(lib)
+    expect(seen.slice(-9, -5)).toEqual(['transcribe', 'large-v3-turbo', 'cuda', '0'])
+  })
+
   it('reports a failed run and a missing uv', async () => {
     const failing = new Whisper(async () => '/fake/uv', async () => ({ code: 1, stdout: '', stderr: 'Traceback\nav.error.InvalidDataError: bad audio' }))
-    await expect(failing.transcribe('tiny', Buffer.from('x'), '', { language: '', prompt: '', temperature: null, words: false })).rejects.toThrow('Whisper failed: av.error.InvalidDataError: bad audio')
+    await expect(failing.transcribe({ model: 'tiny', device: 'cpu', threads: 0, language: '' }, Buffer.from('x'), '', { language: '', prompt: '', temperature: null, words: false })).rejects.toThrow('Whisper failed: av.error.InvalidDataError: bad audio')
     const noUv = new Whisper(async () => null, async () => { throw new Error('not run') })
-    await expect(noUv.transcribe('tiny', Buffer.from('x'), '', { language: '', prompt: '', temperature: null, words: false })).rejects.toThrow(/uv is not installed/)
+    await expect(noUv.transcribe({ model: 'tiny', device: 'cpu', threads: 0, language: '' }, Buffer.from('x'), '', { language: '', prompt: '', temperature: null, words: false })).rejects.toThrow(/uv is not installed/)
   })
 })
 

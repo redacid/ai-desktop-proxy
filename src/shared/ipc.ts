@@ -301,9 +301,15 @@ export interface ApiSettings {
   jetbrains: boolean
   /** Keep the latest requests in memory and show them on the API tab (requestlog.ts). */
   logRequests: boolean
-  /** POST /v1/audio/transcriptions with a local Whisper model (whisper.ts). */
-  transcription: { enabled: boolean; model: WhisperModel }
+  /**
+   * POST /v1/audio/transcriptions with a local Whisper model (whisper.ts); threads 0 = CTranslate2's default (4);
+   * language '' = the request's, or detected; otherwise an ISO-639-1 code used for every request.
+   */
+  transcription: { enabled: boolean; model: WhisperModel; device: WhisperDevice; threads: number; language: string }
 }
+
+/** Where Whisper runs: the CPU, or an NVIDIA GPU through CUDA (the only GPU CTranslate2 supports). */
+export type WhisperDevice = 'cpu' | 'cuda'
 
 /** faster-whisper model names, smallest first. */
 export type WhisperModel = 'tiny' | 'base' | 'small' | 'medium' | 'large-v3' | 'large-v3-turbo'
@@ -359,6 +365,8 @@ export interface ApiState extends ApiSettings {
   subscriptions: SubscriptionInfo[]
   /** Why the JetBrains agents could not be written or removed. */
   jetbrainsError: string | null
+  /** For the Audio transcription card: this computer's logical CPUs and its NVIDIA GPU, if nvidia-smi finds one. */
+  hardware: { cpus: number; gpu: string | null }
 }
 
 export const IPC = {

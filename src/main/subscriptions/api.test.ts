@@ -6,7 +6,7 @@ import type { Subscriptions } from './logins'
 
 const sources = { claude: 'existing', codex: 'app', gemini: 'existing' } as const
 const tuning = { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } }
-const transcription = { enabled: false, model: 'small' } as const
+const transcription = { enabled: false, model: 'small', device: 'cpu', threads: 0, language: '' } as const
 
 describe('validateApiSettings', () => {
   it('accepts a free port and known login choices', () => {
@@ -30,7 +30,11 @@ describe('validateApiSettings', () => {
     expect(bad('claude', { fast: true })).toMatch(/Fast/)
     expect(bad('codex', { model: '--dangerously-bypass-approvals-and-sandbox' })).toMatch(/default model/)
     expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: 'yes' as unknown as boolean, logRequests: false, transcription }, [])).toMatch(/JetBrains/)
-    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { enabled: true, model: 'huge' as 'small' } }, [])).toMatch(/transcription/)
+    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, enabled: true, model: 'huge' as 'small' } }, [])).toMatch(/transcription/)
+    for (const bad of [{ device: 'rocm' }, { threads: -1 }, { threads: 1.5 }, { language: 'ukrainian' }]) {
+      expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, ...bad } as typeof transcription }, [])).toMatch(/transcription/)
+    }
+    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, device: 'cuda', threads: 8, language: 'uk' } as unknown as typeof transcription }, [])).toBeNull()
   })
 })
 

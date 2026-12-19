@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs'
-import { NO_TUNING, type HeadroomOptions, type LoginSource, type ModelTuning, type SubscriptionId, type WhisperModel } from '@shared/ipc'
+import { NO_TUNING, type HeadroomOptions, type LoginSource, type ModelTuning, type SubscriptionId, type WhisperDevice, type WhisperModel } from '@shared/ipc'
 import type { AppliedRecord } from './clients/types'
 import { DEFAULT_HEADROOM_OPTIONS, normalizeHeadroomOptions } from './compressors/headroom-options'
 import { writeJsonAtomic } from './fsutil'
@@ -24,7 +24,7 @@ export interface ApiPrefs {
   /** Keep the latest API requests in memory for the API tab (subscriptions/requestlog.ts). */
   logRequests: boolean
   /** Local speech-to-text for /v1/audio/transcriptions (subscriptions/whisper.ts). */
-  transcription: { enabled: boolean; model: WhisperModel }
+  transcription: { enabled: boolean; model: WhisperModel; device: WhisperDevice; threads: number; language: string }
 }
 
 export const DEFAULT_API_PORT = 8879
@@ -58,7 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
     tuning: { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } },
     jetbrains: false,
     logRequests: false,
-    transcription: { enabled: false, model: 'small' }
+    transcription: { enabled: false, model: 'small', device: 'cpu', threads: 0, language: '' }
   }
 }
 

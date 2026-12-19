@@ -1,11 +1,13 @@
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import {
   IPC,
   type ActionResult,
   type ApiAction,
   type ApiSettings,
+  type WhisperDevice,
   type ApiState,
   type AppStatus,
   type CheckProgress,
@@ -37,7 +39,7 @@ import { SubscriptionApi, validateApiSettings, type ApiExposure } from './subscr
 import { ACP_PACKAGES, JetbrainsAgents } from './subscriptions/jetbrains'
 import { SUBSCRIPTIONS } from './subscriptions/cli'
 import { Subscriptions } from './subscriptions/logins'
-import { Whisper, whisperArgs, WHISPER_AV, WHISPER_PACKAGE, WHISPER_SCRIPT } from './subscriptions/whisper'
+import { Whisper, whisperArgs, WHISPER_AV, WHISPER_CUDA, WHISPER_PACKAGE, WHISPER_SCRIPT } from './subscriptions/whisper'
 
 const UV_GUIDE = 'https://docs.astral.sh/uv/getting-started/installation/'
 
@@ -128,6 +130,7 @@ export class Core extends EventEmitter {
       // A desktop's IDE: the server build has no JetBrains IDE next to it.
       jetbrains: opts.exposure ? undefined : new JetbrainsAgents({ home: opts.home, root: join(opts.userData, 'jetbrains') }),
       whisper: new Whisper(findUv),
+      hardware: () => this.hardware(),
       // Through our proxy only while our service holds the port the tool would use (and, for the HTTPS proxy, its CA
       // exists): otherwise the request goes direct, as it would with the proxy off.
       route: async (id) => {
@@ -433,8 +436,8 @@ export class Core extends EventEmitter {
     }
     const was = this.store.settings.api.transcription
     const { transcription } = input
-    if (transcription.enabled && (!was.enabled || was.model !== transcription.model)) {
-      const error = await this.prepareWhisper(transcription.model)
+    if (transcription.enabled && (!was.enabled || was.model !== transcription.model || was.device !== transcription.device)) {
+      const error = await this.prepareWhisper(transcription.model, transcription.device)
       if (error !== null) return error ? { ok: false, error, state: await this.subscriptionApi.state() } : { ok: true, state: await this.subscriptionApi.state() }
     }
     await this.subscriptionApi.save(input)
@@ -442,18 +445,32 @@ export class Core extends EventEmitter {
     return state.error ? { ok: false, error: state.error, state } : { ok: true, state }
   }
 
+  private gpu: Promise<string | null> | null = null
+
+  /** Logical CPUs and the first NVIDIA GPU's name (nvidia-smi, asked once), for Whisper's settings. */
+  async hardware(): Promise<{ cpus: number; gpu: string | null }> {
+    this.gpu ??= which('nvidia-smi').then(async (smi) => {
+      if (!smi) return null
+      const r = await defaultRun(smi, ['--query-gpu=name', '--format=csv,noheader'])
+      return r.code === 0 ? r.stdout.trim().split('\n')[0]?.trim() || null : null
+    })
+    return { cpus: availableParallelism(), gpu: await this.gpu }
+  }
+
   /**
    * Downloads faster-whisper and the chosen model before audio transcription is turned on, after a confirmation
    * that names the command. Null when ready, '' when declined, otherwise the error.
    */
-  private async prepareWhisper(model: string): Promise<string | null> {
+  private async prepareWhisper(model: string, device: WhisperDevice): Promise<string | null> {
+    if (device === 'cuda' && !(await this.hardware()).gpu) return 'No NVIDIA GPU found (nvidia-smi does not answer); Whisper can use only an NVIDIA GPU, through CUDA'
     const missing = await this.requireUv('the local Whisper')
     if (missing) return missing
     const uv = (await findUv())!
-    const args = whisperArgs(['fetch', model])
-    const command = `${uv} ${args.slice(0, args.indexOf('-c')).join(' ')} -c <script> fetch ${model}`
+    const args = whisperArgs(device, ['fetch', model, device])
+    const command = `${uv} ${args.slice(0, args.indexOf('-c')).join(' ')} -c <script> fetch ${model} ${device}`
+    const cuda = device === 'cuda' ? `, the CUDA 12 libraries ${WHISPER_CUDA.join(' and ')} (about 1 GB)` : ''
     const ok = await this.ui.confirm('Turn on audio transcription?',
-      `Downloads ${WHISPER_PACKAGE} with ${WHISPER_AV} (Python, run by uv) and the Whisper model "${model}" into ~/.cache/huggingface, then answers `
+      `Downloads ${WHISPER_PACKAGE} with ${WHISPER_AV}${cuda} (Python, run by uv) and the Whisper model "${model}" into ~/.cache, then answers `
       + `POST /v1/audio/transcriptions on this computer. Runs:\n${command}\n\nwith this script (the same one transcribes each request):\n${WHISPER_SCRIPT.trim()}`,
       'Download and turn on')
     if (!ok) return ''

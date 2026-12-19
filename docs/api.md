@@ -282,12 +282,17 @@ curl http://127.0.0.1:8879/v1/audio/transcriptions -H "Authorization: Bearer $KE
 
 - `file` (required): any format ffmpeg reads (mp3, wav, m4a, webm, ogg, flac…), up to 32 MB.
 - `model` is ignored: the model chosen on the API tab answers every request. The request log shows both.
-- `language` (ISO-639-1 code, detected when left out), `prompt`, `temperature` (0 to 1).
+- `language` (ISO-639-1 code), `prompt`, `temperature` (0 to 1). A **Language** set on the card is used for every
+  request instead; with **Auto** the request's language is used, or Whisper detects it. Detection can mistake close
+  languages, such as Ukrainian for Russian, especially with the smaller models, so set the language you speak.
 - `response_format`: `json` (default, `{"text": …}`), `text`, `srt`, `vtt` or `verbose_json` (language, duration,
   segments; words with `timestamp_granularities[]=word`).
 
 Models, smallest first: `tiny`, `base`, `small` (default), `medium`, `large-v3-turbo` (accurate and still fast) and
-`large-v3`. One recording is transcribed at a time; the rest wait. The model loads for each request, which adds a few
+`large-v3`. **Runs on** picks the CPU (8-bit, with **CPU threads**: 4 by default, up to all logical CPUs; more threads
+finish sooner but slow the rest of the computer meanwhile) or an NVIDIA GPU (16-bit through CUDA; it needs the NVIDIA
+driver, and choosing it downloads cuBLAS and cuDNN for CUDA 12, about 1 GB, after a confirmation). Other GPUs, such as
+Intel or AMD ones, are not supported by faster-whisper. One recording is transcribed at a time; the rest wait. The model loads for each request, which adds a few
 seconds. `POST /v1/audio/translations` and text-to-speech are not supported.
 
 ### Request log

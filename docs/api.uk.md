@@ -143,7 +143,7 @@ curl http://127.0.0.1:8879/v1/audio/transcriptions -H "Authorization: Bearer $KE
   -F file=@note.m4a -F model=whisper-1 -F language=uk
 ```
 
-Поле `model` ігнорується: відповідає модель, обрана на вкладці API. Підтримуються `language`, `prompt`, `temperature` і `response_format`: `json`, `text`, `srt`, `vtt`, `verbose_json` (слова — з `timestamp_granularities[]=word`). Запити обробляються по одному. Для української краще `large-v3-turbo` або `medium`.
+Поле `model` ігнорується: відповідає модель, обрана на вкладці API. **Language** на картці задає мову для всіх запитів; з **Auto** береться мова із запиту або Whisper визначає її сам і може сплутати українську з російською, тому краще вказати мову явно. **Runs on** обирає CPU (з кількістю потоків **CPU threads**, типово 4) або відеокарту NVIDIA через CUDA (потрібен драйвер NVIDIA; вибір один раз завантажує бібліотеки CUDA, близько 1 ГБ). Відеокарти Intel і AMD faster-whisper не підтримує. Підтримуються `language`, `prompt`, `temperature` і `response_format`: `json`, `text`, `srt`, `vtt`, `verbose_json` (слова — з `timestamp_granularities[]=word`). Запити обробляються по одному. Для української краще `large-v3-turbo` або `medium`.
 
 ## Журнал API
 

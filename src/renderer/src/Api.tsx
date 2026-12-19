@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { EFFORTS, VERBOSITY, type ApiAction, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionInfo, type WhisperModel } from '@shared/ipc'
+import { EFFORTS, VERBOSITY, type ApiAction, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionInfo, type WhisperDevice, type WhisperModel } from '@shared/ipc'
 
 const SOURCE_LABEL: Record<LoginSource, string> = {
   existing: 'Your own login',
@@ -143,6 +143,12 @@ function Subscription({ sub, tuning, locked, onSource, onTuning, act }: {
   )
 }
 
+/** Common Whisper languages; the app accepts any ISO-639-1 code Whisper knows. */
+const LANGUAGES: [string, string][] = [
+  ['uk', 'Ukrainian'], ['en', 'English'], ['de', 'German'], ['pl', 'Polish'], ['fr', 'French'], ['es', 'Spanish'],
+  ['it', 'Italian'], ['pt', 'Portuguese'], ['cs', 'Czech'], ['ru', 'Russian']
+]
+
 const WHISPER_CHOICES: [WhisperModel, string][] = [
   ['tiny', 'tiny (75 MB, fastest)'], ['base', 'base (145 MB)'], ['small', 'small (480 MB)'], ['medium', 'medium (1.5 GB)'],
   ['large-v3-turbo', 'large-v3-turbo (1.6 GB, accurate and fast)'], ['large-v3', 'large-v3 (3 GB, most accurate)']
@@ -177,11 +183,11 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
     finally { setBusy(false) }
   }
 
-  /** A change that turns transcription on or picks a new model downloads it first; its output goes to the install log. */
+  /** Turning transcription on or picking a new model or device downloads first; its output goes to the install log. */
   async function transcription(patch: Partial<ApiSettings['transcription']>): Promise<void> {
     if (!state) return
     const next = { ...state.transcription, ...patch }
-    if (next.enabled) onLogStart()
+    if (next.enabled && ('enabled' in patch || 'model' in patch || 'device' in patch)) onLogStart()
     await save({ transcription: next })
   }
 
@@ -297,10 +303,41 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
             {WHISPER_CHOICES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </label>
+        <label>
+          Language
+          <select value={state.transcription.language} onChange={(e) => void transcription({ language: e.target.value })}>
+            <option value="">Auto (the request&apos;s, or detected)</option>
+            {state.transcription.language && !LANGUAGES.some(([code]) => code === state.transcription.language) &&
+              <option value={state.transcription.language}>{state.transcription.language}</option>}
+            {LANGUAGES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          </select>
+        </label>
+        <label>
+          Runs on
+          <select value={state.transcription.device} onChange={(e) => void transcription({ device: e.target.value as WhisperDevice })}>
+            <option value="cpu">CPU</option>
+            <option value="cuda" disabled={!state.hardware.gpu && state.transcription.device !== 'cuda'}>
+              {state.hardware.gpu ? `GPU: ${state.hardware.gpu}` : 'NVIDIA GPU (none found)'}
+            </option>
+          </select>
+        </label>
+        {state.transcription.device === 'cpu' && (
+          <label>
+            CPU threads
+            <select value={state.transcription.threads} onChange={(e) => void transcription({ threads: Number(e.target.value) })}>
+              <option value={0}>Default (4)</option>
+              {Array.from({ length: state.hardware.cpus }, (_, i) => i + 1).map((n) =>
+                <option key={n} value={n}>{n}{n === state.hardware.cpus ? ' (all)' : ''}</option>)}
+            </select>
+          </label>
+        )}
       </fieldset>
       <p className="detail small">
         The model set here answers every request; the request&apos;s own <code>model</code> (e.g. <code>whisper-1</code>) is ignored.
         Bigger models are more accurate, slower and need more memory; one recording is transcribed at a time.
+        Detection can mistake close languages (Ukrainian for Russian, especially with small models): set the language you speak.
+        More CPU threads finish sooner but slow the rest of the computer meanwhile. The GPU needs an NVIDIA card and its driver;
+        choosing it downloads the CUDA libraries (about 1 GB) once.
       </p>
     </section>
     {error && <p className="error">{error}</p>}

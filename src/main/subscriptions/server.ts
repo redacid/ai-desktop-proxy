@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import type { ApiRequestEntry, SubscriptionId, WhisperModel } from '@shared/ipc'
+import type { ApiRequestEntry, SubscriptionId } from '@shared/ipc'
 import { CliError, MODEL_NAME, SUBSCRIPTION_IDS, type Answer, type ChatImage, type ChatTurn } from './cli'
 import { ToolBridge, callerFolder, type ClientTool, type ToolResult } from './bridge'
 import { anthropicWriter, countTokens, readAnthropic } from './anthropic'
@@ -10,7 +10,7 @@ import { openApiSpec, swaggerPage } from './openapi'
 import { clip, noteRoute, RequestLog } from './requestlog'
 import { readResponses, responsesWriter } from './responses'
 import { FUNCTION_NAME, readImage, sendJson, startStream, type Part, type Writer } from './wire'
-import { formatTranscript, RESPONSE_FORMATS, type ResponseFormat, type TranscribeOptions, type Transcript } from './whisper'
+import { formatTranscript, RESPONSE_FORMATS, type ResponseFormat, type TranscribeOptions, type Transcript, type WhisperConfig } from './whisper'
 
 export { readImage }
 
@@ -48,9 +48,9 @@ export interface ServerDeps {
   allowedHosts?: string[]
   /** How long a function-calling session waits for its caller (tests shorten it). */
   bridgeIdleMs?: number
-  /** The Whisper model set on the API tab, or null while audio transcription is off. */
-  transcription?: () => WhisperModel | null
-  transcribe?: (model: WhisperModel, audio: Buffer, filename: string, opts: TranscribeOptions) => Promise<Transcript>
+  /** How Whisper runs as set on the API tab, or null while audio transcription is off. */
+  transcription?: () => WhisperConfig | null
+  transcribe?: (config: WhisperConfig, audio: Buffer, filename: string, opts: TranscribeOptions) => Promise<Transcript>
 }
 
 export const newKey = (): string => `adp-${randomBytes(24).toString('base64url')}`
@@ -441,8 +441,8 @@ export class ApiServer extends EventEmitter {
 
   /** OpenAI's transcription request (multipart/form-data), answered by the local Whisper (whisper.ts). */
   private async transcription(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const model = this.deps.transcription?.() ?? null
-    if (!model || !this.deps.transcribe) {
+    const config = this.deps.transcription?.() ?? null
+    if (!config || !this.deps.transcribe) {
       return apiError(res, 404, 'Audio transcription is off: turn it on on the API tab of AI Desktop Proxy', 'invalid_request_error', 'not_found')
     }
     const type = req.headers['content-type'] ?? ''
@@ -471,8 +471,8 @@ export class ApiServer extends EventEmitter {
     res.on('close', () => { if (!res.writableFinished) stop.abort() })
     let transcript: Transcript
     try {
-      transcript = await this.deps.transcribe(model, Buffer.from(await file.arrayBuffer()), file instanceof File ? file.name : '', {
-        language, prompt: field('prompt'), temperature, words, signal: stop.signal
+      transcript = await this.deps.transcribe(config, Buffer.from(await file.arrayBuffer()), file instanceof File ? file.name : '', {
+        language: config.language || language, prompt: field('prompt'), temperature, words, signal: stop.signal
       })
     } catch (err) {
       if (stop.signal.aborted) return

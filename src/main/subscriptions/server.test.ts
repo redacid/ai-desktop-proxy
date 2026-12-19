@@ -201,13 +201,13 @@ describe('POST /v1/audio/transcriptions', () => {
     fetch(`${url}/audio/transcriptions`, { method: 'POST', headers: { authorization: `Bearer ${KEY}` }, body: form })
 
   it('answers with the Whisper model set in the app, in the asked format, and logs the fields instead of the audio', async () => {
-    let model: string | null = null
+    let config: { model: 'small'; device: 'cpu'; threads: number; language: string } | null = null
     const calls: { model: string; size: number; name: string; language: string; words: boolean }[] = []
     server = new ApiServer({
       key: () => KEY, answer: async () => { throw new Error('not used') }, models: async () => [],
-      transcription: () => model,
-      transcribe: async (m, data, name, opts) => {
-        calls.push({ model: m, size: data.length, name, language: opts.language, words: opts.words })
+      transcription: () => config,
+      transcribe: async (c, data, name, opts) => {
+        calls.push({ model: c.model, size: data.length, name, language: opts.language, words: opts.words })
         return { language: 'uk', duration: 1, segments: [{ id: 0, start: 0, end: 1, text: ' Привіт', tokens: [], temperature: 0, avg_logprob: 0, compression_ratio: 1, no_speech_prob: 0, words: [{ word: ' Привіт', start: 0, end: 1 }] }] }
       }
     } as ConstructorParameters<typeof ApiServer>[0])
@@ -217,7 +217,7 @@ describe('POST /v1/audio/transcriptions', () => {
     const off = await send(url, audio({ model: 'whisper-1' }))
     expect(off.status).toBe(404)
     expect(((await off.json()) as { error: { message: string } }).error.message).toMatch(/turn it on on the API tab/)
-    model = 'small'
+    config = { model: 'small', device: 'cpu', threads: 0, language: '' }
     const json = await send(url, audio({ model: 'whisper-1', language: 'UK' }))
     expect(await json.json()).toEqual({ text: 'Привіт' })
     expect(calls[0]).toEqual({ model: 'small', size: 8, name: 'note.wav', language: 'uk', words: false })
@@ -230,6 +230,10 @@ describe('POST /v1/audio/transcriptions', () => {
     expect(calls[2].words).toBe(true)
     expect((await send(url, audio({ response_format: 'mp3' }))).status).toBe(400)
     expect((await send(url, audio({ language: '--help' }))).status).toBe(400)
+    // The language set in the app wins over the request's.
+    config = { ...config, language: 'uk' }
+    await send(url, audio({ language: 'ru' }))
+    expect(calls.at(-1)!.language).toBe('uk')
     const entry = server.log.list().find((e) => e.status === 200 && e.model === 'whisper-1')!
     expect(entry.request).toBe('file: note.wav (8 bytes, audio/wav)\nmodel: whisper-1\nlanguage: UK')
   })

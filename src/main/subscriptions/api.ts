@@ -7,7 +7,7 @@ import type { JetbrainsAgents } from './jetbrains'
 import type { Subscriptions } from './logins'
 import { noteRoute } from './requestlog'
 import { ApiServer, newKey } from './server'
-import { Whisper, WHISPER_MODELS } from './whisper'
+import { Whisper, WHISPER_DEVICES, WHISPER_MODELS } from './whisper'
 
 /** How long a subscription check (versions, logins, Codex's models) stays fresh. */
 const INFO_TTL_MS = 60_000
@@ -19,7 +19,11 @@ export function validateApiSettings(s: ApiSettings, taken: { port: number; what:
   if (!Number.isInteger(s.port) || s.port < 1024 || s.port > 65535) return 'API port must be a whole number from 1024 to 65535'
   if (typeof s.jetbrains !== 'boolean') return 'invalid JetBrains agents setting'
   if (typeof s.logRequests !== 'boolean') return 'invalid request log setting'
-  if (typeof s.transcription?.enabled !== 'boolean' || !WHISPER_MODELS.includes(s.transcription.model)) return 'invalid audio transcription setting'
+  const t = s.transcription
+  if (typeof t?.enabled !== 'boolean' || !WHISPER_MODELS.includes(t.model) || !WHISPER_DEVICES.includes(t.device)
+    || !Number.isInteger(t.threads) || t.threads < 0 || t.threads > 1024 || typeof t.language !== 'string' || !/^([a-z]{2,3})?$/.test(t.language)) {
+    return 'invalid audio transcription setting'
+  }
   const clash = taken.find((t) => t.port === s.port)
   if (clash) return `the API port is already used by ${clash.what}`
   for (const id of SUBSCRIPTION_IDS) {
@@ -59,6 +63,8 @@ export interface SubscriptionApiDeps {
   jetbrains?: JetbrainsAgents
   /** Runs the local Whisper for /v1/audio/transcriptions. */
   whisper?: Whisper
+  /** CPUs and NVIDIA GPU for the Audio transcription card. */
+  hardware?: () => Promise<{ cpus: number; gpu: string | null }>
 }
 
 export interface ApiExposure {
@@ -84,10 +90,13 @@ export class SubscriptionApi extends EventEmitter {
       anthropicApiKey: process.env.ADP_ANTHROPIC_API_KEY,
       version: deps.version,
       allowedHosts: deps.exposure?.allowedHosts,
-      transcription: () => { const t = this.deps.prefs().transcription; return t.enabled && this.deps.whisper ? t.model : null },
-      transcribe: (model, audio, filename, opts) => {
-        noteRoute(`whisper/${model}`, 'local')
-        return this.deps.whisper!.transcribe(model, audio, filename, opts)
+      transcription: () => {
+        const { enabled, model, device, threads, language } = this.deps.prefs().transcription
+        return enabled && this.deps.whisper ? { model, device, threads, language } : null
+      },
+      transcribe: (config, audio, filename, opts) => {
+        noteRoute(`whisper/${config.model}${config.device === 'cuda' ? ' (GPU)' : ''}`, 'local')
+        return this.deps.whisper!.transcribe(config, audio, filename, opts)
       },
       models: async () => (await this.subscriptionInfos()).flatMap((s) =>
         s.program && s.loggedIn !== false ? [{ id: s.id, owner: s.id }, ...s.models.map((m) => ({ id: m.id, owner: s.id }))] : []),
@@ -156,7 +165,8 @@ export class SubscriptionApi extends EventEmitter {
       served: this.server.served,
       lastError: this.server.lastError,
       subscriptions: await this.subscriptionInfos(force),
-      jetbrainsError: this.jetbrainsError
+      jetbrainsError: this.jetbrainsError,
+      hardware: (await this.deps.hardware?.()) ?? { cpus: 0, gpu: null }
     }
   }
 
@@ -209,7 +219,7 @@ export class SubscriptionApi extends EventEmitter {
       return [id, { model, effort, verbosity, fast }]
     })) as Record<SubscriptionId, ModelTuning>
     await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning, jetbrains: settings.jetbrains, logRequests: settings.logRequests,
-      transcription: { enabled: settings.transcription.enabled, model: settings.transcription.model } })
+      transcription: (({ enabled, model, device, threads, language }) => ({ enabled, model, device, threads, language }))(settings.transcription) })
     this.server.log.enabled = settings.logRequests
     this.infos = null
     if (prefs.enabled !== settings.enabled || prefs.port !== settings.port || (settings.enabled && !this.server.listening)) await this.apply()

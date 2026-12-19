@@ -26,7 +26,7 @@ describe('AppStore', () => {
     expect(s.api).toEqual({
       enabled: true, port: 8879, key: '', sources: { claude: 'existing', codex: 'app', gemini: 'existing' },
       tuning: { claude: none, codex: { ...none, effort: 'high', fast: true }, gemini: none }, jetbrains: false, logRequests: false,
-      transcription: { enabled: false, model: 'small' }
+      transcription: { enabled: false, model: 'small', device: 'cpu', threads: 0, language: '' }
     })
   })
 })
