@@ -436,7 +436,8 @@ export class Core extends EventEmitter {
     }
     const was = this.store.settings.api.transcription
     const { transcription } = input
-    if (transcription.enabled && (!was.enabled || was.model !== transcription.model || was.device !== transcription.device)) {
+    if (transcription.enabled && transcription.engine === 'whisper'
+      && (!was.enabled || was.engine !== 'whisper' || was.model !== transcription.model || was.device !== transcription.device)) {
       const error = await this.prepareWhisper(transcription.model, transcription.device)
       if (error !== null) return error ? { ok: false, error, state: await this.subscriptionApi.state() } : { ok: true, state: await this.subscriptionApi.state() }
     }

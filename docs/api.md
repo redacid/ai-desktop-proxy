@@ -257,7 +257,7 @@ Claude Code gets the images inside its prompt; Codex gets them as files attached
 request's own temporary folder and deleted with it. Gemini models answer images with an error for now.
 
 **CLI limits.** Audio and file parts in chat messages are refused with an error (for speech-to-text see
-[Audio transcription](#audio-transcription)). `temperature`, `max_tokens`, `reasoning_effort` and
+[Audio](#audio-speech-to-text-and-text-to-speech)). `temperature`, `max_tokens`, `reasoning_effort` and
 similar options are accepted but ignored: the tools do not take them, or they are set on the API tab (see
 [Model settings](#model-settings)). Claude Code streams
 its answer as it writes; Codex and Gemini CLI send it in one piece at the end. Token counts come from the tools
@@ -267,11 +267,24 @@ its answer as it writes; Codex and Gemini CLI send it in one piece at the end. T
 its usage limit is reached, `404` for an unknown model, `503` when the tool is not installed, `504` after 10 minutes
 without an answer, `502` for anything else. The tab shows the last error.
 
-### Audio transcription
+### Audio: speech-to-text and text-to-speech
+
+The **Audio** card on the API tab answers OpenAI's speech endpoints with one of two engines, picked under
+**Answered by**:
+
+- **Local Whisper**: speech-to-text only, described below.
+- **VoiceStudioRed**: speech-to-text and text-to-speech, forwarded to
+  [VoiceStudioRed](https://github.com/redacid/VoiceStudioRed)'s own OpenAI-compatible API. See
+  [VoiceStudioRed](#voicestudiored).
+
+The **Language** on the card is used for every speech-to-text request with either engine; with **Auto** the request's
+language is used, or the engine detects it.
+
+#### Local Whisper
 
 `POST /v1/audio/transcriptions` is OpenAI's speech-to-text, answered on this computer by a local Whisper model
 ([faster-whisper](https://github.com/SYSTRAN/faster-whisper), run by uv). The audio never leaves the computer and no
-subscription is used. It is off until you turn on **Audio transcription** on the API tab and pick a model there; until
+subscription is used. It is off until you turn on **Audio** on the API tab with this engine and pick a model there; until
 then the endpoint answers `404`. Turning it on (or picking another model) shows the command and downloads faster-whisper
 and the model once into `~/.cache/huggingface`, after you confirm. It needs [uv](https://docs.astral.sh/uv/getting-started/installation/); without it the app offers its installation guide.
 
@@ -293,7 +306,25 @@ Models, smallest first: `tiny`, `base`, `small` (default), `medium`, `large-v3-t
 finish sooner but slow the rest of the computer meanwhile) or an NVIDIA GPU (16-bit through CUDA; it needs the NVIDIA
 driver, and choosing it downloads cuBLAS and cuDNN for CUDA 12, about 1 GB, after a confirmation). Other GPUs, such as
 Intel or AMD ones, are not supported by faster-whisper. One recording is transcribed at a time; the rest wait. The model loads for each request, which adds a few
-seconds. `POST /v1/audio/translations` and text-to-speech are not supported.
+seconds. `POST /v1/audio/translations` is not supported, and `POST /v1/audio/speech` answers `404` with this engine.
+
+#### VoiceStudioRed
+
+With **VoiceStudioRed** as the engine, the app forwards `POST /v1/audio/transcriptions` and `POST /v1/audio/speech`
+to VoiceStudioRed at the **Address** on the card (`http://127.0.0.1:3900` for its desktop app, or a RunPod pod's
+HTTPS address), with its **API key** when it asks for one. Nothing is downloaded or installed; VoiceStudioRed must be
+running. The request goes on as it came, with two changes: `model` becomes `whisper-1` or `tts-1`, VoiceStudioRed's
+aliases for the speech-to-text and text-to-speech engines active in it (pick engines, models and voices in
+VoiceStudioRed), and the card's **Language** replaces the request's. The answer comes back as VoiceStudioRed sends it.
+
+```bash
+curl http://127.0.0.1:8879/v1/audio/speech -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"input": "Привіт!", "voice": "default", "response_format": "mp3"}' -o hello.mp3
+```
+
+`voice` is a VoiceStudioRed voice profile (id or name), `default`, or an OpenAI voice name it maps. When VoiceStudioRed
+does not answer, the API returns `502`; its own errors (no model installed, unknown voice) come back with its status.
+The request log shows audio answers by type and size.
 
 ### Request log
 

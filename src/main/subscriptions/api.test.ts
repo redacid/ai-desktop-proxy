@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { NO_TUNING } from '@shared/ipc'
 import type { ApiPrefs } from '../store'
-import { chooseModel, SubscriptionApi, validateApiSettings } from './api'
+import { chooseModel, SubscriptionApi, validateApiSettings, voiceStudioUrl } from './api'
 import type { Subscriptions } from './logins'
 
 const sources = { claude: 'existing', codex: 'app', gemini: 'existing' } as const
 const tuning = { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } }
-const transcription = { enabled: false, model: 'small', device: 'cpu', threads: 0, language: '' } as const
+const transcription = { enabled: false, engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voicestudio: { url: 'http://127.0.0.1:3900', key: '' } } as const
 
 describe('validateApiSettings', () => {
   it('accepts a free port and known login choices', () => {
@@ -31,8 +31,9 @@ describe('validateApiSettings', () => {
     expect(bad('codex', { model: '--dangerously-bypass-approvals-and-sandbox' })).toMatch(/default model/)
     expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: 'yes' as unknown as boolean, logRequests: false, transcription }, [])).toMatch(/JetBrains/)
     expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, enabled: true, model: 'huge' as 'small' } }, [])).toMatch(/transcription/)
-    for (const bad of [{ device: 'rocm' }, { threads: -1 }, { threads: 1.5 }, { language: 'ukrainian' }]) {
-      expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, ...bad } as typeof transcription }, [])).toMatch(/transcription/)
+    for (const bad of [{ device: 'rocm' }, { threads: -1 }, { threads: 1.5 }, { language: 'ukrainian' }, { engine: 'piper' },
+      { engine: 'voicestudio', voicestudio: { url: 'ftp://host', key: '' } }, { voicestudio: { url: 'http://127.0.0.1:3900', key: 'a b' } }]) {
+      expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, ...bad } as typeof transcription }, [])).toMatch(/transcription|VoiceStudioRed/)
     }
     expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, device: 'cuda', threads: 8, language: 'uk' } as unknown as typeof transcription }, [])).toBeNull()
   })
@@ -56,5 +57,14 @@ describe('SubscriptionApi request log', () => {
     prefs = { ...prefs, logRequests: true }
     await api.apply()
     expect(api.server.log.enabled).toBe(true)
+  })
+})
+
+describe('voiceStudioUrl', () => {
+  it('keeps the base address of an http(s) URL', () => {
+    expect(voiceStudioUrl(' http://127.0.0.1:3900/v1/ ')).toBe('http://127.0.0.1:3900')
+    expect(voiceStudioUrl('https://abc-3900.proxy.runpod.net')).toBe('https://abc-3900.proxy.runpod.net')
+    expect(voiceStudioUrl('file:///etc')).toBeNull()
+    expect(voiceStudioUrl('http://user:pw@host')).toBeNull()
   })
 })

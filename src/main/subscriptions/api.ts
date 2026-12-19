@@ -14,6 +14,15 @@ const INFO_TTL_MS = 60_000
 /** Longest agent loop (a request with functions and its follow-ups) one tool process may run. */
 const SESSION_TIMEOUT_MS = 2 * 60 * 60_000
 
+/** VoiceStudioRed's base address without a trailing slash or /v1, or null when it is not an http(s) URL. */
+export function voiceStudioUrl(value: string): string | null {
+  try {
+    const url = new URL(value.trim())
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search) return null
+    return url.href.replace(/\/+$/, '').replace(/\/v1$/, '')
+  } catch { return null }
+}
+
 /** Checks the API settings from the API tab; returns an error message or null. */
 export function validateApiSettings(s: ApiSettings, taken: { port: number; what: string }[]): string | null {
   if (!Number.isInteger(s.port) || s.port < 1024 || s.port > 65535) return 'API port must be a whole number from 1024 to 65535'
@@ -21,9 +30,12 @@ export function validateApiSettings(s: ApiSettings, taken: { port: number; what:
   if (typeof s.logRequests !== 'boolean') return 'invalid request log setting'
   const t = s.transcription
   if (typeof t?.enabled !== 'boolean' || !WHISPER_MODELS.includes(t.model) || !WHISPER_DEVICES.includes(t.device)
-    || !Number.isInteger(t.threads) || t.threads < 0 || t.threads > 1024 || typeof t.language !== 'string' || !/^([a-z]{2,3})?$/.test(t.language)) {
+    || !Number.isInteger(t.threads) || t.threads < 0 || t.threads > 1024 || typeof t.language !== 'string' || !/^([a-z]{2,3})?$/.test(t.language)
+    || !['whisper', 'voicestudio'].includes(t.engine) || typeof t.voicestudio?.url !== 'string' || typeof t.voicestudio.key !== 'string') {
     return 'invalid audio transcription setting'
   }
+  if (t.engine === 'voicestudio' && !voiceStudioUrl(t.voicestudio.url)) return 'VoiceStudioRed address must be an http(s) URL such as http://127.0.0.1:3900'
+  if (/[\s]/.test(t.voicestudio.key)) return 'the VoiceStudioRed API key must not contain spaces'
   const clash = taken.find((t) => t.port === s.port)
   if (clash) return `the API port is already used by ${clash.what}`
   for (const id of SUBSCRIPTION_IDS) {
@@ -91,8 +103,13 @@ export class SubscriptionApi extends EventEmitter {
       version: deps.version,
       allowedHosts: deps.exposure?.allowedHosts,
       transcription: () => {
-        const { enabled, model, device, threads, language } = this.deps.prefs().transcription
-        return enabled && this.deps.whisper ? { model, device, threads, language } : null
+        const { enabled, engine, model, device, threads, language, voicestudio } = this.deps.prefs().transcription
+        if (!enabled) return null
+        if (engine === 'voicestudio') {
+          const url = voiceStudioUrl(voicestudio.url)
+          return url ? { engine, url, key: voicestudio.key, language } : null
+        }
+        return this.deps.whisper ? { engine, model, device, threads, language } : null
       },
       transcribe: (config, audio, filename, opts) => {
         noteRoute(`whisper/${config.model}${config.device === 'cuda' ? ' (GPU)' : ''}`, 'local')
@@ -219,7 +236,9 @@ export class SubscriptionApi extends EventEmitter {
       return [id, { model, effort, verbosity, fast }]
     })) as Record<SubscriptionId, ModelTuning>
     await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning, jetbrains: settings.jetbrains, logRequests: settings.logRequests,
-      transcription: (({ enabled, model, device, threads, language }) => ({ enabled, model, device, threads, language }))(settings.transcription) })
+      transcription: (({ enabled, engine, model, device, threads, language, voicestudio }) => ({
+        enabled, engine, model, device, threads, language, voicestudio: { url: voicestudio.url.trim(), key: voicestudio.key }
+      }))(settings.transcription) })
     this.server.log.enabled = settings.logRequests
     this.infos = null
     if (prefs.enabled !== settings.enabled || prefs.port !== settings.port || (settings.enabled && !this.server.listening)) await this.apply()

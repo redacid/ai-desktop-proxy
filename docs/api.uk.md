@@ -134,16 +134,31 @@ Claude і Codex приймають `tools`. Після `finish_reason: "tool_cal
 
 **Помилки CLI** — `401` для неправильного ключа або відсутнього входу, `404` для невідомої моделі, `429` для вичерпаного ліміту, `503` для відсутнього CLI, `504` після десяти хвилин очікування й `502` для інших помилок. Останню помилку видно на вкладці API.
 
-## Розпізнавання мовлення
+## Мовлення: розпізнавання й синтез
 
-`POST /v1/audio/transcriptions` працює як speech-to-text OpenAI, але відповідає локальна модель Whisper (faster-whisper через uv). Аудіо не залишає комп’ютер, підписки не використовуються. Увімкніть **Audio transcription** на вкладці API й оберіть модель; до того ендпойнт повертає `404`. Під час увімкнення або зміни моделі застосунок показує команду й після підтвердження один раз завантажує faster-whisper і модель у `~/.cache/huggingface`. Потрібен [uv](https://docs.astral.sh/uv/getting-started/installation/); якщо його немає, застосунок запропонує інструкцію зі встановлення.
+Картка **Audio** на вкладці API відповідає на запити OpenAI до мовлення одним із двох рушіїв, вибраних у **Answered by**: **Local Whisper** (лише розпізнавання) або **VoiceStudioRed** (розпізнавання й синтез через власний API VoiceStudioRed).
+
+### Local Whisper
+
+`POST /v1/audio/transcriptions` працює як speech-to-text OpenAI, але відповідає локальна модель Whisper (faster-whisper через uv). Аудіо не залишає комп’ютер, підписки не використовуються. Увімкніть **Audio** на вкладці API з цим рушієм і оберіть модель; до того ендпойнт повертає `404`. Під час увімкнення або зміни моделі застосунок показує команду й після підтвердження один раз завантажує faster-whisper і модель у `~/.cache/huggingface`. Потрібен [uv](https://docs.astral.sh/uv/getting-started/installation/); якщо його немає, застосунок запропонує інструкцію зі встановлення.
 
 ```bash
 curl http://127.0.0.1:8879/v1/audio/transcriptions -H "Authorization: Bearer $KEY" \
   -F file=@note.m4a -F model=whisper-1 -F language=uk
 ```
 
-Поле `model` ігнорується: відповідає модель, обрана на вкладці API. **Language** на картці задає мову для всіх запитів; з **Auto** береться мова із запиту або Whisper визначає її сам і може сплутати українську з російською, тому краще вказати мову явно. **Runs on** обирає CPU (з кількістю потоків **CPU threads**, типово 4) або відеокарту NVIDIA через CUDA (потрібен драйвер NVIDIA; вибір один раз завантажує бібліотеки CUDA, близько 1 ГБ). Відеокарти Intel і AMD faster-whisper не підтримує. Підтримуються `language`, `prompt`, `temperature` і `response_format`: `json`, `text`, `srt`, `vtt`, `verbose_json` (слова — з `timestamp_granularities[]=word`). Запити обробляються по одному. Для української краще `large-v3-turbo` або `medium`.
+Поле `model` ігнорується: відповідає модель, обрана на вкладці API. **Language** на картці задає мову для всіх запитів; з **Auto** береться мова із запиту або Whisper визначає її сам і може сплутати українську з російською, тому краще вказати мову явно. **Runs on** обирає CPU (з кількістю потоків **CPU threads**, типово 4) або відеокарту NVIDIA через CUDA (потрібен драйвер NVIDIA; вибір один раз завантажує бібліотеки CUDA, близько 1 ГБ). Відеокарти Intel і AMD faster-whisper не підтримує. Підтримуються `language`, `prompt`, `temperature` і `response_format`: `json`, `text`, `srt`, `vtt`, `verbose_json` (слова — з `timestamp_granularities[]=word`). Запити обробляються по одному. Для української краще `large-v3-turbo` або `medium`. `POST /v1/audio/speech` з цим рушієм повертає `404`.
+
+### VoiceStudioRed
+
+З рушієм **VoiceStudioRed** застосунок пересилає `POST /v1/audio/transcriptions` і `POST /v1/audio/speech` на **Address** з картки (`http://127.0.0.1:3900` для настільного застосунку або HTTPS-адреса пода RunPod), разом з **API key**, якщо VoiceStudioRed його вимагає. Нічого не встановлюється; VoiceStudioRed має працювати. Поле `model` замінюється на `whisper-1` або `tts-1` — псевдоніми активних у VoiceStudioRed рушіїв (рушії, моделі й голоси обирайте в самому VoiceStudioRed), а **Language** з картки замінює мову із запиту.
+
+```bash
+curl http://127.0.0.1:8879/v1/audio/speech -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"input": "Привіт!", "voice": "default", "response_format": "mp3"}' -o hello.mp3
+```
+
+Якщо VoiceStudioRed не відповідає, API повертає `502`. Журнал запитів показує аудіо як тип і розмір.
 
 ## Журнал API
 

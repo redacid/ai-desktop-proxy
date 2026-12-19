@@ -198,10 +198,12 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
         post: {
           operationId: 'createTranscription',
           tags: ['OpenAI-compatible'],
-          summary: 'Transcribe audio with a local Whisper model',
-          description: 'OpenAI\'s speech-to-text, answered on this computer by faster-whisper with the model chosen on the API tab '
-            + '(the request\'s `model` is ignored). Off until **Audio transcription** is turned on there; then 404. One recording is '
-            + 'transcribed at a time; others wait. `verbose_json` gives segments, and words with `timestamp_granularities[]=word`.',
+          summary: 'Transcribe audio with the local Whisper or VoiceStudioRed',
+          description: 'OpenAI\'s speech-to-text, answered by the engine chosen under **Audio** on the API tab: faster-whisper on this '
+            + 'computer with the model chosen there, or VoiceStudioRed\'s own API with the engine active in it (the request\'s `model` '
+            + 'is ignored either way). Off until **Audio** is turned on there; then 404. A language set there replaces the request\'s. '
+            + 'Whisper transcribes one recording at a time; others wait. `verbose_json` gives segments, and words with '
+            + '`timestamp_granularities[]=word`.',
           security: [{ bearer: [] }],
           requestBody: {
             required: true,
@@ -247,7 +249,48 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
             400: error,
             401: error,
             404: error,
-            500: error
+            500: error,
+            502: error
+          }
+        }
+      },
+      '/audio/speech': {
+        post: {
+          operationId: 'createSpeech',
+          tags: ['OpenAI-compatible'],
+          summary: 'Speak text with VoiceStudioRed',
+          description: 'OpenAI\'s text-to-speech, forwarded to VoiceStudioRed when it is the engine under **Audio** on the API tab '
+            + '(404 otherwise; the local Whisper does not speak). The request goes on as sent, with `model` replaced by `tts-1`, '
+            + 'VoiceStudioRed\'s alias for its active engine; `voice` is a VoiceStudioRed voice profile, `default`, or an OpenAI voice '
+            + 'name it maps. The answer is VoiceStudioRed\'s audio (or its event stream with `stream_format: "sse"`).',
+          security: [{ bearer: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['input'],
+                  properties: {
+                    input: { type: 'string', description: 'The text to speak' },
+                    model: { type: 'string', description: 'Ignored; VoiceStudioRed\'s active engine speaks', examples: ['tts-1'] },
+                    voice: { type: 'string', description: 'Voice profile id or name, default, or an OpenAI voice name', examples: ['default'] },
+                    response_format: { type: 'string', enum: ['mp3', 'opus', 'aac', 'flac', 'wav', 'pcm'], default: 'mp3' },
+                    speed: { type: 'number', minimum: 0.25, maximum: 4 },
+                    instructions: { type: 'string' },
+                    stream_format: { type: 'string', enum: ['audio', 'sse'] }
+                  }
+                },
+                example: { input: 'Привіт!', voice: 'default', response_format: 'mp3' }
+              }
+            }
+          },
+          responses: {
+            200: { description: 'The audio', content: { 'audio/mpeg': { schema: { type: 'string', format: 'binary' } }, 'text/event-stream': { schema: { type: 'string' } } } },
+            400: error,
+            401: error,
+            404: error,
+            502: error
           }
         }
       }

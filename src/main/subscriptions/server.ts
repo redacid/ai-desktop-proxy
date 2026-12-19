@@ -48,10 +48,16 @@ export interface ServerDeps {
   allowedHosts?: string[]
   /** How long a function-calling session waits for its caller (tests shorten it). */
   bridgeIdleMs?: number
-  /** How Whisper runs as set on the API tab, or null while audio transcription is off. */
-  transcription?: () => WhisperConfig | null
+  /** Which engine answers speech requests as set on the API tab, or null while audio is off. */
+  transcription?: () => AudioRoute | null
   transcribe?: (config: WhisperConfig, audio: Buffer, filename: string, opts: TranscribeOptions) => Promise<Transcript>
 }
+
+/** Speech requests go to the local Whisper or to VoiceStudioRed's OpenAI-compatible API. */
+export type AudioRoute = ({ engine: 'whisper' } & WhisperConfig) | { engine: 'voicestudio'; url: string; key: string; language: string }
+
+/** How long a forwarded speech request may take (a long recording, or speech from a slow engine). */
+const VOICESTUDIO_TIMEOUT_MS = 30 * 60_000
 
 export const newKey = (): string => `adp-${randomBytes(24).toString('base64url')}`
 
@@ -206,6 +212,13 @@ const logged = new WeakMap<ServerResponse, ApiRequestEntry>()
 function captureResponse(res: ServerResponse, entry: ApiRequestEntry, started: number): void {
   const keep = (chunk: unknown): void => {
     if (chunk === undefined || chunk === null || typeof chunk === 'function') return
+    // Audio (text-to-speech) is not text: the log shows its type and size.
+    const type = String(res.getHeader('content-type') ?? '')
+    if (/^(audio\/|application\/octet-stream)/.test(type)) {
+      entry.responseChars += typeof chunk === 'string' ? Buffer.byteLength(chunk) : (chunk as Uint8Array).length ?? 0
+      entry.response = `(${type}, ${entry.responseChars} bytes)`
+      return
+    }
     const text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : chunk instanceof Uint8Array ? Buffer.from(chunk).toString('utf8') : String(chunk)
     entry.responseChars += text.length
     entry.response = clip(entry.response, text)
@@ -352,6 +365,7 @@ export class ApiServer extends EventEmitter {
       if (req.method === 'POST' && messagesPath) return await this.messages(req, res, path)
       if (req.method === 'POST' && path === '/v1/responses') return await this.responses(req, res)
       if (req.method === 'POST' && path === '/v1/audio/transcriptions') return await this.transcription(req, res)
+      if (req.method === 'POST' && path === '/v1/audio/speech') return await this.speech(req, res)
       apiError(res, 404, `No route for ${req.method} ${path}`, 'invalid_request_error', 'not_found')
     } catch (err) {
       if (!res.headersSent) apiError(res, 400, (err as Error).message)
@@ -439,10 +453,52 @@ export class ApiServer extends EventEmitter {
     await this.serve(res, target, read.messages, read.tools, responsesWriter(res, body.stream === true, body.model as string, read.routes))
   }
 
-  /** OpenAI's transcription request (multipart/form-data), answered by the local Whisper (whisper.ts). */
+  /**
+   * Sends a speech request on to VoiceStudioRed and its answer back as it comes (audio, text or events). The model
+   * is VoiceStudioRed's OpenAI alias for the engine active there: engines are picked in VoiceStudioRed.
+   */
+  private async voiceStudio(res: ServerResponse, route: { url: string; key: string }, path: string, body: BodyInit, type?: string): Promise<void> {
+    noteRoute(`voicestudio ${route.url}`, 'local')
+    const stop = new AbortController()
+    res.on('close', () => { if (!res.writableFinished) stop.abort() })
+    let upstream: Response
+    try {
+      upstream = await fetch(`${route.url}/v1${path}`, {
+        method: 'POST', body, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(VOICESTUDIO_TIMEOUT_MS)]),
+        headers: { ...(type ? { 'content-type': type } : {}), ...(route.key ? { authorization: `Bearer ${route.key}` } : {}) }
+      })
+    } catch (err) {
+      if (stop.signal.aborted) return
+      this.lastError = `Could not reach VoiceStudioRed at ${route.url}: ${(err as Error).message}`
+      return apiError(res, 502, `${this.lastError}. Is it running, with this address set on the API tab?`, 'server_error', 'voicestudio_unreachable')
+    }
+    if (upstream.status < 400) this.served++
+    else this.lastError = `VoiceStudioRed returned HTTP ${upstream.status}`
+    // Set apart from writeHead, so the request log can read the type and keep audio out of it.
+    res.setHeader('content-type', upstream.headers.get('content-type') ?? 'application/octet-stream')
+    res.writeHead(upstream.status)
+    try {
+      for await (const chunk of upstream.body ?? []) res.write(chunk)
+    } catch { /* caller or VoiceStudioRed went away */ }
+    res.end()
+  }
+
+  /** OpenAI's text-to-speech request; only VoiceStudioRed speaks. */
+  private async speech(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const route = this.deps.transcription?.() ?? null
+    if (route?.engine !== 'voicestudio') {
+      return apiError(res, 404, 'Text-to-speech needs VoiceStudioRed: pick it as the engine under Audio on the API tab of AI Desktop Proxy', 'invalid_request_error', 'not_found')
+    }
+    const parsed = await this.body<Record<string, unknown>>(req, res)
+    if (!parsed) return
+    if (typeof parsed.body.input !== 'string' || !parsed.body.input.trim()) return apiError(res, 400, '"input" with the text to speak is required')
+    await this.voiceStudio(res, route, '/audio/speech', JSON.stringify({ ...parsed.body, model: 'tts-1' }), 'application/json')
+  }
+
+  /** OpenAI's transcription request (multipart/form-data), answered by the local Whisper (whisper.ts) or VoiceStudioRed. */
   private async transcription(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const config = this.deps.transcription?.() ?? null
-    if (!config || !this.deps.transcribe) {
+    if (!config || (config.engine === 'whisper' && !this.deps.transcribe)) {
       return apiError(res, 404, 'Audio transcription is off: turn it on on the API tab of AI Desktop Proxy', 'invalid_request_error', 'not_found')
     }
     const type = req.headers['content-type'] ?? ''
@@ -467,6 +523,15 @@ export class ApiServer extends EventEmitter {
     if (temperature !== null && !(temperature >= 0 && temperature <= 1)) return apiError(res, 400, 'temperature must be from 0 to 1')
     const granularities = [...form.getAll('timestamp_granularities[]'), ...form.getAll('timestamp_granularities')].map(String)
     const words = format === 'verbose_json' && granularities.includes('word')
+    if (config.engine === 'voicestudio') {
+      // The request as it came, with VoiceStudioRed's alias for its active speech-to-text engine and the app's language.
+      const out = new FormData()
+      for (const [k, v] of form.entries()) if (k !== 'model' && k !== 'language') out.append(k, v)
+      out.set('model', 'whisper-1')
+      if (config.language || language) out.set('language', config.language || language)
+      return this.voiceStudio(res, config, '/audio/transcriptions', out)
+    }
+    if (!this.deps.transcribe) return
     const stop = new AbortController()
     res.on('close', () => { if (!res.writableFinished) stop.abort() })
     let transcript: Transcript

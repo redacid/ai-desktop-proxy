@@ -1,7 +1,8 @@
-import { request } from 'node:http'
+import { createServer, request } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CliError } from './cli'
-import { ApiServer, hostAllowed, parseModel, readImage, readMessages, readTools, type AnswerFn } from './server'
+import { ApiServer, hostAllowed, parseModel, readImage, readMessages, readTools, type AnswerFn, type AudioRoute } from './server'
 
 const KEY = 'adp-test-key'
 let server: ApiServer | null = null
@@ -125,7 +126,7 @@ describe('ApiServer', () => {
     }
     expect(spec.openapi).toBe('3.1.0')
     expect(spec.servers[0].url).toBe(url)
-    expect(Object.keys(spec.paths)).toEqual(['/models', '/chat/completions', '/messages', '/messages/count_tokens', '/responses', '/audio/transcriptions'])
+    expect(Object.keys(spec.paths)).toEqual(['/models', '/chat/completions', '/messages', '/messages/count_tokens', '/responses', '/audio/transcriptions', '/audio/speech'])
     for (const path of ['/messages', '/messages/count_tokens']) {
       expect(spec.paths[path]).toMatchObject({ post: { parameters: expect.arrayContaining([
         expect.objectContaining({ name: 'anthropic-beta', in: 'header' })
@@ -201,7 +202,7 @@ describe('POST /v1/audio/transcriptions', () => {
     fetch(`${url}/audio/transcriptions`, { method: 'POST', headers: { authorization: `Bearer ${KEY}` }, body: form })
 
   it('answers with the Whisper model set in the app, in the asked format, and logs the fields instead of the audio', async () => {
-    let config: { model: 'small'; device: 'cpu'; threads: number; language: string } | null = null
+    let config: { engine: 'whisper'; model: 'small'; device: 'cpu'; threads: number; language: string } | null = null
     const calls: { model: string; size: number; name: string; language: string; words: boolean }[] = []
     server = new ApiServer({
       key: () => KEY, answer: async () => { throw new Error('not used') }, models: async () => [],
@@ -217,7 +218,7 @@ describe('POST /v1/audio/transcriptions', () => {
     const off = await send(url, audio({ model: 'whisper-1' }))
     expect(off.status).toBe(404)
     expect(((await off.json()) as { error: { message: string } }).error.message).toMatch(/turn it on on the API tab/)
-    config = { model: 'small', device: 'cpu', threads: 0, language: '' }
+    config = { engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '' }
     const json = await send(url, audio({ model: 'whisper-1', language: 'UK' }))
     expect(await json.json()).toEqual({ text: 'Привіт' })
     expect(calls[0]).toEqual({ model: 'small', size: 8, name: 'note.wav', language: 'uk', words: false })
@@ -236,6 +237,51 @@ describe('POST /v1/audio/transcriptions', () => {
     expect(calls.at(-1)!.language).toBe('uk')
     const entry = server.log.list().find((e) => e.status === 200 && e.model === 'whisper-1')!
     expect(entry.request).toBe('file: note.wav (8 bytes, audio/wav)\nmodel: whisper-1\nlanguage: UK')
+  })
+})
+
+describe('speech through VoiceStudioRed', () => {
+  it('forwards transcriptions and speech with its key and the app\'s language, and answers 404 for speech with Whisper', async () => {
+    const seen: { path: string; auth: string | undefined; type: string | undefined; body: Buffer }[] = []
+    const upstream = createServer(async (req, res) => {
+      const chunks: Buffer[] = []
+      for await (const c of req) chunks.push(c as Buffer)
+      seen.push({ path: req.url ?? '', auth: req.headers.authorization, type: req.headers['content-type'], body: Buffer.concat(chunks) })
+      if (req.url === '/v1/audio/speech') { res.writeHead(200, { 'content-type': 'audio/mpeg' }); res.end(Buffer.from([1, 2, 3, 4])) }
+      else { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"text":"Привіт"}') }
+    })
+    await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r))
+    const vs = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`
+    let route: AudioRoute = { engine: 'voicestudio', url: vs, key: 'vs-key', language: 'uk' }
+    server = new ApiServer({ key: () => KEY, answer: async () => { throw new Error('not used') }, models: async () => [], transcription: () => route })
+    server.log.enabled = true
+    await server.start(0)
+    const url = `http://127.0.0.1:${server.port}/v1`
+    try {
+      const form = new FormData()
+      form.set('file', new Blob([Buffer.from('RIFFdata')], { type: 'audio/wav' }), 'note.wav')
+      form.set('model', 'codex/gpt-6-sol')
+      form.set('language', 'ru')
+      const stt = await fetch(`${url}/audio/transcriptions`, { method: 'POST', headers: { authorization: `Bearer ${KEY}` }, body: form })
+      expect(await stt.json()).toEqual({ text: 'Привіт' })
+      expect(seen[0]).toMatchObject({ path: '/v1/audio/transcriptions', auth: 'Bearer vs-key' })
+      const sent = await new Request('http://x/', { method: 'POST', headers: { 'content-type': seen[0].type! }, body: new Uint8Array(seen[0].body) }).formData()
+      expect([sent.get('model'), sent.get('language'), (sent.get('file') as File).name]).toEqual(['whisper-1', 'uk', 'note.wav'])
+      const tts = await fetch(`${url}/audio/speech`, { method: 'POST', headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'tts-1-hd', input: 'Привіт', voice: 'alloy' }) })
+      expect(tts.headers.get('content-type')).toBe('audio/mpeg')
+      expect([...new Uint8Array(await tts.arrayBuffer())]).toEqual([1, 2, 3, 4])
+      expect(JSON.parse(seen[1].body.toString())).toEqual({ model: 'tts-1', input: 'Привіт', voice: 'alloy' })
+      expect(server.log.list()[0].response).toBe('(audio/mpeg, 4 bytes)')
+      route = { engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '' }
+      const off = await fetch(`${url}/audio/speech`, { method: 'POST', headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' }, body: '{"input":"x"}' })
+      expect(off.status).toBe(404)
+      route = { engine: 'voicestudio', url: 'http://127.0.0.1:1', key: '', language: '' }
+      const down = await fetch(`${url}/audio/speech`, { method: 'POST', headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' }, body: '{"input":"x"}' })
+      expect(down.status).toBe(502)
+    } finally {
+      upstream.close()
+    }
   })
 })
 

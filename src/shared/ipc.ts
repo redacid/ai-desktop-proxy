@@ -302,11 +302,19 @@ export interface ApiSettings {
   /** Keep the latest requests in memory and show them on the API tab (requestlog.ts). */
   logRequests: boolean
   /**
-   * POST /v1/audio/transcriptions with a local Whisper model (whisper.ts); threads 0 = CTranslate2's default (4);
-   * language '' = the request's, or detected; otherwise an ISO-639-1 code used for every request.
+   * Speech-to-text (POST /v1/audio/transcriptions) and text-to-speech (POST /v1/audio/speech), answered by the
+   * local Whisper (whisper.ts, speech-to-text only) or forwarded to VoiceStudioRed's OpenAI-compatible API.
+   * threads 0 = CTranslate2's default (4); language '' = the request's, or detected; otherwise an ISO-639-1 code
+   * used for every request.
    */
-  transcription: { enabled: boolean; model: WhisperModel; device: WhisperDevice; threads: number; language: string }
+  transcription: {
+    enabled: boolean; engine: AudioEngine; model: WhisperModel; device: WhisperDevice; threads: number; language: string
+    /** VoiceStudioRed's address (http://127.0.0.1:3900 on the desktop) and its API key, if it asks for one. */
+    voicestudio: { url: string; key: string }
+  }
 }
+
+export type AudioEngine = 'whisper' | 'voicestudio'
 
 /** Where Whisper runs: the CPU, or an NVIDIA GPU through CUDA (the only GPU CTranslate2 supports). */
 export type WhisperDevice = 'cpu' | 'cuda'
