@@ -1,0 +1,95 @@
+# Agents' vault
+
+Give Claude Code, Codex and other agents accounts to work with, without pasting passwords into a chat. The agents
+connect to the app over MCP; the app reads the accounts from a separate login on your Bitwarden or Vaultwarden
+server, fills the password in, and sends the request itself.
+
+An agent sees the names, addresses, usernames and notes of the accounts. It does not see the passwords. It learns how
+to use the vault when it connects, so there is nothing to explain in each session.
+
+## Prepare the account
+
+1. Make a **new account** on the server, only for agents. Never use your own: everything in the account is available
+   to every agent that has the vault's key.
+2. Add a login for each service, with credentials made for agents and as few rights as possible: a token for one
+   repository, a read-only user.
+3. In each entry fill in:
+    - **Website (URI)**: the service's address. Requests go only to the same scheme, host and port. Entries whose match
+      detection is *Regular expression* or *Never* cannot be used with that address.
+    - **Password**, or a custom field of the type *Hidden* for tokens.
+    - **Notes**: what the account is for, how to sign in (for example "header `PRIVATE-TOKEN` with the field `token`"),
+      and what the agent must not do. Agents read the notes, so keep secrets out of them.
+4. In the account's web vault open **Settings → Security → Keys** and view the **API key**: you need its
+   `client_id` and `client_secret`.
+
+To share entries you manage from another account, put them in an organization's collection and give the agents'
+account read-only access to it.
+
+## On the desktop
+
+1. On the **API** tab turn **Local API** on, and find the **Agents' vault** card.
+2. Enter the server address, the client ID and secret, and the account's master password, and press **Check and save**.
+   When the Bitwarden CLI (`bw`) is missing, the app asks before installing it with npm into its own folder; Node.js 22
+   or newer is needed. The settings are kept only if the vault opens.
+3. Connect the agents, once: **Copy command for Claude Code** and run it in a terminal; **Copy config for Codex** and
+   paste it at the end of `~/.codex/config.toml`. Restart their sessions.
+
+The secret and the master password are encrypted with the system keyring (GNOME Keyring or KWallet); without a keyring
+the app does not store them. The app keeps its own `bw` data folder, so your own Bitwarden login in `bw`, the browser
+or the desktop app is not used or changed.
+
+An agent that runs commands on your computer runs them as you, so on the desktop the vault keeps passwords out of the
+conversation, but it cannot lock a determined agent out of files and keyrings you can open yourself. Use the
+agent's own permissions and sandbox for that, or run the vault in Kubernetes and connect the desktop agents to it.
+
+## In Kubernetes
+
+Create a Secret with the account's details and a key for the agents, then turn the vault on in the chart:
+
+```bash
+kubectl -n ai create secret generic agents-vault \
+  --from-literal=client-id='user.…' \
+  --from-literal=client-secret='…' \
+  --from-literal=password='the master password' \
+  --from-literal=mcp-key="$(openssl rand -hex 32)"
+```
+
+```yaml
+vault:
+  enabled: true
+  url: https://vault.example.com
+  existingSecret: agents-vault
+```
+
+The vault answers at `/mcp/vault` on the API's address, for example `https://api.example.com/mcp/vault`. The
+**Agents' vault** card shows whether it opened, and copies the same settings for Claude Code and Codex, on any computer
+that reaches the address. After changing the Secret, restart the pod.
+
+Expose the address only over TLS: whoever has the key can use every account in the vault. Without Helm, set
+`ADP_VAULT_URL`, `ADP_VAULT_CLIENT_ID`, `ADP_VAULT_CLIENT_SECRET`, `ADP_VAULT_PASSWORD` and `ADP_VAULT_KEY`.
+
+## What agents can do
+
+| Tool | What |
+|---|---|
+| `list_accounts` | The accounts with their addresses, usernames, notes and placeholders |
+| `http_request` | Sends an HTTP request with placeholders filled in and returns the answer |
+
+Placeholders go in a header or the body: `{{username}}`, `{{password}}`, `{{basic}}` (username and password for a
+`Basic` header) and `{{field:name}}` for a custom field. For example:
+
+```json
+{ "account": "GitLab", "url": "https://git.example.com/api/v4/projects", "headers": { "PRIVATE-TOKEN": "{{field:token}}" } }
+```
+
+Changes on the server show up within a minute; **Read again** on the card takes them at once.
+
+## Limits
+
+- Only HTTP requests: SSH, databases and login forms in a browser are not supported yet.
+- Redirects are returned to the agent, not followed. Cookies are not shown.
+- The password and hidden fields are replaced with `[hidden]` in answers, also when encoded for a URL, JSON or base64.
+  Tokens a service creates during the work are not known to the app and stay visible.
+- The app does not enforce what the notes say. The rights of the credentials decide what an agent can do.
+- Each request is written to the app's output (the pod's log) with the account, method and address, without the query.
+- An answer longer than 100,000 characters is cut.

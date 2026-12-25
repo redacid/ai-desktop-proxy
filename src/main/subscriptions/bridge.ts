@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { OWN_FOLDER_PREFIX, type Answer, type ChatTurn } from './cli'
+import { serveMcp } from './rpc'
 
 /**
  * Function calling for API callers, through the tools' own MCP support. A request with `tools` starts the
@@ -25,7 +26,6 @@ const GATHER_MS = 150
 export const IDLE_MS = 10 * 60_000
 /** Sessions waiting for their callers at once; the oldest goes when a new one would pass this. */
 const MAX_SESSIONS = 8
-const MAX_MCP_BODY = 1024 * 1024
 
 /**
  * The tools' own temporary folders in a call's arguments. Claude Code names its folder in its instructions even
@@ -154,43 +154,12 @@ export class ToolBridge {
   async mcp(token: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
     const session = this.sessions.get(token)
     if (!session) return void res.writeHead(404).end()
-    if (req.method === 'DELETE') return void res.writeHead(200).end()
-    if (req.method !== 'POST') return void res.writeHead(405, { allow: 'POST' }).end()
-    let message: { id?: string | number; method?: string; params?: { protocolVersion?: string; name?: string; arguments?: unknown } }
-    try {
-      let body = ''
-      for await (const chunk of req) {
-        body += String(chunk)
-        if (body.length > MAX_MCP_BODY) throw new Error('too large')
-      }
-      message = JSON.parse(body) as typeof message
-    } catch {
-      return void res.writeHead(400).end()
-    }
-    if (message.id === undefined) return void res.writeHead(202).end() // a notification
-    const reply = (result: unknown): void => {
-      const body = JSON.stringify({ jsonrpc: '2.0', id: message.id, result })
-      res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }).end(body)
-    }
-    switch (message.method) {
-      case 'initialize':
-        return reply({
-          protocolVersion: message.params?.protocolVersion ?? '2025-06-18',
-          capabilities: { tools: {} },
-          serverInfo: { name: 'client', version: '1.0.0' },
-          instructions: 'The functions of the program that sent this request. Call them to act in that program.'
-        })
-      case 'ping':
-        return reply({})
-      case 'tools/list':
-        return reply({ tools: session.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.parameters })) })
-      case 'tools/call':
-        return this.call(session, message.params?.name, message.params?.arguments, message.id!, res)
-      default: {
-        const body = JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: `Method not found: ${String(message.method)}` } })
-        return void res.writeHead(200, { 'content-type': 'application/json' }).end(body)
-      }
-    }
+    return serveMcp({
+      name: 'client',
+      instructions: 'The functions of the program that sent this request. Call them to act in that program.',
+      tools: session.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.parameters })),
+      call: (name, args, id, response) => this.call(session, name, args, id, response)
+    }, req, res)
   }
 
   /** Holds a tool call until the caller sends its result; the answer goes back as one server-sent event. */

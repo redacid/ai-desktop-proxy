@@ -73,7 +73,7 @@ image: ## Build the container image (IMAGE=ghcr.io/redacid/ai-desktop-proxy:dev)
 .PHONY: chart-lint
 chart-lint: ## Lint and render the Helm chart (needs helm)
 	helm lint --strict charts/ai-desktop-proxy
-	helm template t charts/ai-desktop-proxy --set web.ingress.enabled=true --set api.ingress.enabled=true > /dev/null
+	helm template t charts/ai-desktop-proxy --set web.ingress.enabled=true --set api.ingress.enabled=true --set vault.enabled=true --set vault.url=https://vault.example.com --set vault.existingSecret=agents-vault > /dev/null
 
 # Development deployment of the chart into minikube. The image is built locally, tagged by its content and loaded
 # into the cluster (pullPolicy=Never), so every rebuild rolls the pod and nothing is pulled from GHCR.

@@ -84,6 +84,16 @@ persistence:
   size: 10Gi
   annotations: {}
 
+# The agents' vault: agents use the logins of one Bitwarden or Vaultwarden account through MCP at
+# <API address>/mcp/vault, without seeing the passwords. Make an account only for agents. See docs/agent-vault.md.
+vault:
+  enabled: false
+  # The server, e.g. https://vault.example.com
+  url: ""
+  # A Secret you create, with the keys client-id, client-secret, password (the account's master password) and
+  # mcp-key (what agents send as the bearer key; at least 24 characters).
+  existingSecret: ""
+
 extraEnv: []
 resources:
   requests:

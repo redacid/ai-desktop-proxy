@@ -25,6 +25,8 @@ export interface ApiPrefs {
   logRequests: boolean
   /** Local speech-to-text for /v1/audio/transcriptions (subscriptions/whisper.ts). */
   transcription: ApiSettings['transcription']
+  /** The agents' vault set up on the API tab; `secret` is encrypted with the system keyring (subscriptions/vault-manager.ts). */
+  vault: { enabled: boolean; url: string; clientId: string; secret: string; key: string }
 }
 
 export const DEFAULT_API_PORT = 8879
@@ -58,7 +60,8 @@ export const DEFAULT_SETTINGS: Settings = {
     tuning: { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } },
     jetbrains: false,
     logRequests: false,
-    transcription: { enabled: false, engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voice: '', voicestudio: { url: 'http://127.0.0.1:3900', key: '' } }
+    transcription: { enabled: false, engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voice: '', voicestudio: { url: 'http://127.0.0.1:3900', key: '' } },
+    vault: { enabled: false, url: '', clientId: '', secret: '', key: '' }
   }
 }
 
@@ -79,6 +82,7 @@ export class AppStore {
       const tuning = Object.fromEntries(Object.entries(defaults.api.tuning).map(([id, t]) =>
         [id, { ...t, ...(raw.api?.tuning?.[id as SubscriptionId] ?? {}) }])) as ApiPrefs['tuning']
       const api = { ...defaults.api, ...(raw.api ?? {}), sources: { ...defaults.api.sources, ...(raw.api?.sources ?? {}) }, tuning,
+        vault: { ...defaults.api.vault, ...(raw.api?.vault ?? {}) },
         transcription: { ...defaults.api.transcription, ...(raw.api?.transcription ?? {}),
           voicestudio: { ...defaults.api.transcription.voicestudio, ...(raw.api?.transcription?.voicestudio ?? {}) } } }
       this.data = { ...defaults, ...rest, headroom, clients: { ...(raw.clients ?? {}) }, api }

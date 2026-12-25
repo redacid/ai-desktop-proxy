@@ -126,7 +126,7 @@ describe('ApiServer', () => {
     }
     expect(spec.openapi).toBe('3.1.0')
     expect(spec.servers[0].url).toBe(url)
-    expect(Object.keys(spec.paths)).toEqual(['/models', '/chat/completions', '/messages', '/messages/count_tokens', '/responses', '/audio/transcriptions', '/audio/speech'])
+    expect(Object.keys(spec.paths)).toEqual(['/models', '/chat/completions', '/messages', '/messages/count_tokens', '/responses', '/audio/transcriptions', '/audio/speech', '/mcp/vault'])
     for (const path of ['/messages', '/messages/count_tokens']) {
       expect(spec.paths[path]).toMatchObject({ post: { parameters: expect.arrayContaining([
         expect.objectContaining({ name: 'anthropic-beta', in: 'header' })

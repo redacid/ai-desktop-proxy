@@ -17,6 +17,7 @@ nav:
   - User guide: user-guide.md
   - Tools: tools.md
   - Local API: api.md
+  - Agents' vault: agent-vault.md
   - Kubernetes and containers: kubernetes.md
 theme:
   custom_dir: docs-theme
@@ -51,4 +52,5 @@ plugins:
             User guide: Посібник
             Tools: Інструменти
             Local API: Локальний API
+            Agents' vault: Сховище для агентів
             Kubernetes and containers: Kubernetes і контейнери

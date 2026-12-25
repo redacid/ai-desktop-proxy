@@ -35,6 +35,8 @@ import { LEGACY_HEADROOM_UNIT, LEGACY_PROXY_UNIT } from './rename'
 import { normalizeUrl, validateSettings } from './settings'
 import { apiClients, clientsStatus, compressorStatus, proxyStatus, StatusMonitor } from './status'
 import { AppStore, type Settings } from './store'
+import type { VaultConfig } from './subscriptions/vault'
+import { VaultManager, type SecretBox } from './subscriptions/vault-manager'
 import { SubscriptionApi, validateApiSettings, type ApiExposure } from './subscriptions/api'
 import { ACP_PACKAGES, JetbrainsAgents } from './subscriptions/jetbrains'
 import { SUBSCRIPTIONS } from './subscriptions/cli'
@@ -64,6 +66,10 @@ export interface CoreOptions {
   adapters: ClientAdapter[]
   /** Optional tool integrations (RTK, plugins, …); off in a container, where no client runs. */
   tools: boolean
+  /** The agents' vault from the container's environment; the API tab then only shows it. */
+  vault?: VaultConfig | null
+  /** Encrypts the agents' vault secrets with the system keyring (desktop). */
+  secrets?: SecretBox
   /** Runs commands; the headless build answers systemctl/journalctl from its supervisor. */
   runner?: Runner
   autostart?: { isEnabled(): Promise<boolean>; set(on: boolean): Promise<void> }
@@ -93,6 +99,7 @@ export class Core extends EventEmitter {
   readonly subscriptions: Subscriptions
   readonly subscriptionApi: SubscriptionApi
   readonly monitor: StatusMonitor
+  private readonly vault: VaultManager
   readonly tools: ToolManager | null
   private busy = false
   private wasListening: boolean | null = null
@@ -123,7 +130,18 @@ export class Core extends EventEmitter {
     const proxy = this.proxy
     this.clients = new ClientManager(opts.adapters, store, undefined, undefined, undefined, (port) => proxy.ownsPort(port))
     this.subscriptions = new Subscriptions({ root: join(opts.userData, 'subscriptions'), home: opts.home })
+    this.vault = new VaultManager({
+      root: opts.userData,
+      environment: opts.vault ?? null,
+      secrets: opts.secrets,
+      prefs: () => store.settings.api.vault,
+      save: (vault) => store.update({ api: { ...store.settings.api, vault } }),
+      confirm: (message, detail, ok) => this.ui.confirm(message, detail, ok),
+      log: this.installLog,
+      onChange: () => this.subscriptionApi.emit('change')
+    })
     this.subscriptionApi = new SubscriptionApi({
+      vault: this.vault,
       prefs: () => store.settings.api,
       save: (api) => store.update({ api }),
       subscriptions: this.subscriptions,
@@ -209,6 +227,7 @@ export class Core extends EventEmitter {
         void this.subscriptionApi.state().then((state) => this.emit('api', state))
       }, 200)
     })
+    void this.vault.start().catch((err) => console.error("Opening the agents' vault failed:", err))
     void this.subscriptionApi.apply().catch((err) => console.error('Starting the API failed:', err))
     this.clients.start()
     this.monitor.start(pollMs)
@@ -542,7 +561,13 @@ export class Core extends EventEmitter {
       } else if (a.action === 'install') {
         const result = await this.exclusive(() => this.installSubscriptionTool(a.provider))
         error = result.ok || result.error === undefined ? null : result.error
-      }
+      } else if (a.action === 'vault-save') {
+        const { url, clientId, clientSecret, password } = a
+        const result = await this.exclusive(() => this.vault.save({ url, clientId, clientSecret, password }))
+        error = result.ok || result.error === undefined ? null : result.error
+      } else if (a.action === 'vault-on' || a.action === 'vault-off') await this.vault.setEnabled(a.action === 'vault-on')
+      else if (a.action === 'vault-check') await this.vault.current?.check()
+      else if (a.action === 'vault-remove') await this.vault.remove()
     } catch (err) {
       error = (err as Error).message
     }

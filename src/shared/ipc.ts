@@ -377,6 +377,24 @@ export interface ApiState extends ApiSettings {
   jetbrainsError: string | null
   /** For the Audio transcription card: this computer's logical CPUs and its NVIDIA GPU, if nvidia-smi finds one. */
   hardware: { cpus: number; gpu: string | null }
+  vault: VaultState
+}
+
+/** The agents' vault (main/subscriptions/vault.ts): logins agents use through MCP without seeing the secrets. */
+export interface VaultState {
+  /** Set by the container's environment, so not editable on the API tab. */
+  managed: boolean
+  enabled: boolean
+  url: string
+  clientId: string
+  /** The client secret and master password are stored (they never come back to the window). */
+  saved: boolean
+  /** Bearer key for mcpUrl; '' until the vault is set up. */
+  key: string
+  mcpUrl: string
+  /** Logins found at the last reading; null before one or after a failure. */
+  accounts: number | null
+  error: string | null
 }
 
 export const IPC = {
@@ -411,11 +429,13 @@ export const IPC = {
   confirmAnswer: 'confirm:answer'
 } as const
 
-/** What the API tab can ask for; `provider` is required for all but regenerate-key. */
+/** What the API tab can ask for. */
 export type ApiAction =
   | { action: 'regenerate-key' }
   | { action: 'login' | 'cancel-login' | 'logout' | 'install'; provider: SubscriptionId }
   | { action: 'send-code'; provider: SubscriptionId; code: string }
+  | { action: 'vault-save'; url: string; clientId: string; clientSecret: string; password: string }
+  | { action: 'vault-on' | 'vault-off' | 'vault-check' | 'vault-remove' }
 
 /** A question the server build asks in the browser where the desktop shows a native dialog. */
 export interface ConfirmRequest {
