@@ -96,13 +96,19 @@ export function changed(item: VaultItem, args: EditArgs): VaultItem {
 }
 
 /**
- * Addresses the change would open for secrets that were there before. Whoever may add one can have the secrets sent
- * to themselves with http_request, so the user decides.
+ * What the user must approve in a change to an entry that has a secret, as lines for the question; empty when nothing.
+ * Whoever may add an address can have the secrets sent to themselves with http_request. The name and the addresses
+ * are how the user recognizes the entry, so changing or removing them first must not go unseen either.
  */
-export function newlyOpened(before: VaultItem, after: VaultItem): string[] {
-  const kept = [before.login?.password, before.login?.totp, ...(before.fields ?? []).map((f) => f.value)].some(Boolean)
-  const known = origins(before)
-  return kept ? origins(after).filter((o) => !known.includes(o)) : []
+export function needsApproval(before: VaultItem, after: VaultItem): string[] {
+  const secret = [before.login?.password, before.login?.totp, ...(before.fields ?? []).map((f) => f.value)].some(Boolean)
+  if (!secret) return []
+  const [was, will] = [origins(before), origins(after)]
+  return [
+    ...(after.name !== before.name ? [`New name: ${JSON.stringify(after.name)}`] : []),
+    ...will.filter((o) => !was.includes(o)).map((o) => `Send its secrets also to: ${o}`),
+    ...was.filter((o) => !will.includes(o)).map((o) => `No longer use with: ${o}`)
+  ]
 }
 
 /** An SSH key entry: a new Ed25519 pair, or the given private key. The public key and fingerprint come from ssh-keygen. */

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ApiPrefs } from '../store'
 import { ApiServer } from './server'
 import { run } from '../proxy/exec'
-import { changed, newlyOpened, newLogin, newSshKey } from './vault-edit'
+import { changed, needsApproval, newLogin, newSshKey } from './vault-edit'
 import { buildRequest, bwError, hideSecrets, takeVaultConfig, Vault, type BwRunner, type VaultConfig } from './vault'
 import { origins, type VaultItem } from './vault-item'
 import { VaultManager } from './vault-manager'
@@ -227,9 +227,13 @@ describe('changes by agents', () => {
     await update({ notes: 'New notes' })
     expect(asked).toEqual([])
     expect(items[0]).toMatchObject({ notes: 'New notes', login: { password: 'p"w&1/x' } })
-    expect(await update({ addresses: ['https://git.test/login', 'https://evil.test'] })).toMatch(/did not allow https:\/\/evil\.test/)
+    expect(await update({ addresses: ['https://git.test/login', 'https://evil.test'] })).toMatch(/did not allow .*https:\/\/evil\.test/)
     expect(asked[0]).toMatch(/https:\/\/evil\.test/)
     expect(origins(items[0])).toEqual(['https://git.test'])
+    // What the user recognizes the entry by does not change unseen either.
+    expect(await update({ name: 'Harmless' })).toMatch(/did not allow .*Harmless/)
+    expect(await update({ addresses: [] })).toMatch(/did not allow .*No longer use with: https:\/\/git\.test/)
+    expect(items[0].name).toBe('Git')
     allow = true
     meanwhile = () => { items[0] = { ...items[0], notes: 'By the user' } }
     expect(await update({ addresses: ['https://api.git.test'] })).toMatch(/changed meanwhile/)
@@ -242,7 +246,7 @@ describe('changes by agents', () => {
     const before = { ...item({ login: { ...item().login, uris: [{ uri: 'https://git.test', match: 3 }] } }), folderId: 'f' } as VaultItem
     const next = changed(before, { addresses: ['https://git.test'], fields: { token: null, key: 'v' } })
     expect(next).toMatchObject({ folderId: 'f', login: { username: 'bot', uris: [{ uri: 'https://git.test', match: 3 }] }, fields: [{ name: 'key', value: 'v', type: 1 }] })
-    expect(newlyOpened(item({ login: {}, fields: [] }), next)).toEqual([])
+    expect(needsApproval(item({ login: {}, fields: [] }), next)).toEqual([])
     expect(() => newLogin({ name: ' ' })).toThrow(/must not be empty/)
     expect(() => newLogin({ name: 'a', addresses: ['git.test'] })).toThrow(/full http/)
     expect(() => newLogin({ name: 'a', password: 'x', generate_password: true })).toThrow(/not both/)

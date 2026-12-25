@@ -108,7 +108,7 @@ to entries shared through an organization; new entries go into the account's own
 - Generated passwords and private keys are not shown to the agent. A password, token or key the agent already has
   passes through the conversation when it saves it.
 - **A new address** for an account that already has a secret waits for your approval in the app, because it lets the
-  secret be sent there. In the server build the question appears in the web interface; with no tab open it is refused.
+  secret be sent there. So do a new name and the removal of an address, as you recognize the account by them. In the server build the question appears in the web interface; with no tab open it is refused.
 - Agents cannot delete entries, but they can replace a password or the notes. Agents follow the notes of an entry, so
   look over notes an agent wrote.
 

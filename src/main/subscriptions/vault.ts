@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { run as defaultRun, type Runner } from '../proxy/exec'
 import { sendResult, serveMcp } from './rpc'
-import { changed, newlyOpened, newLogin, newSshKey, type EditArgs } from './vault-edit'
+import { changed, needsApproval, newLogin, newSshKey, type EditArgs } from './vault-edit'
 import { LOGIN, origins, SSH_KEY, type VaultItem } from './vault-item'
 
 /**
@@ -209,7 +209,7 @@ const WRITE_TOOLS = [
   },
   {
     name: 'update_account',
-    description: 'Changes an account; what you leave out stays. A new address for an account that has a secret needs the user\'s approval in the app, so the call may wait.',
+    description: 'Changes an account; what you leave out stays. A new name or other addresses for an account that has a secret need the user\'s approval in the app, so the call may wait.',
     inputSchema: {
       type: 'object', required: ['account'],
       properties: { account: { type: 'string', description: 'The id or exact name from list_accounts' }, name: { type: 'string', description: 'New name' }, ...editable }
@@ -391,12 +391,12 @@ export class Vault {
     await this.check() // change what is on the server now, not a copy from a minute ago
     const item = await this.find(args.account)
     const next = changed(item, args)
-    const opened = newlyOpened(item, next)
-    if (opened.length && !(await this.confirm(`Let agents send the secrets of ${JSON.stringify(item.name)} to a new address?`,
-      `An agent wants to add:\n${opened.join('\n')}\n\nNow: ${origins(item).join(', ') || 'no address'}\n\nAllow it only if you know the address belongs to this service.`, 'Allow'))) {
-      throw new Error(`the user did not allow ${opened.join(', ')} for this account; nothing was changed`)
+    const asks = needsApproval(item, next)
+    if (asks.length && !(await this.confirm(`Let an agent change ${JSON.stringify(item.name)} in the vault?`,
+      `${asks.join('\n')}\n\nAddresses now: ${origins(item).join(', ') || 'none'}\n\nAllow a new address only if you know it belongs to this service.`, 'Allow'))) {
+      throw new Error(`the user did not allow this change (${asks.join('; ')}); nothing was changed`)
     }
-    if (opened.length) {
+    if (asks.length) {
       // The answer may have taken a while: what was approved must still be what is there.
       await this.check()
       if (!isDeepStrictEqual(await this.find(item.id), item)) throw new Error('the account was changed meanwhile; nothing was changed, try again')

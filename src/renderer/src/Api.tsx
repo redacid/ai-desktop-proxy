@@ -239,7 +239,7 @@ function VaultCard({ vault, apiOn, locked, act }: { vault: VaultState; apiOn: bo
       )}
       {vault.saved && vault.write && (
         <p className="detail small">
-          They cannot delete entries. A new address for an account that already has a secret waits for your approval here.
+          They cannot delete entries. A new name or other addresses for an account that has a secret wait for your approval here.
           Restart agent sessions after changing this.
         </p>
       )}
