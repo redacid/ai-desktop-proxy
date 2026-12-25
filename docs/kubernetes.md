@@ -102,7 +102,7 @@ room for images.
 | `api.publicUrl` | first API ingress host | The address shown on the API tab |
 | `persistence.size` / `storageClass` / `existingClaim` | `10Gi` / default / empty | The data volume |
 | `resources` | 256 MiB requested, 4 GiB limit | Each request runs a CLI process, up to four at once; headroom needs more |
-| `vault.enabled`, `vault.url`, `vault.existingSecret`, `vault.write`, `vault.autoApprove` | off | The [agents' vault](agent-vault.md#in-kubernetes): accounts agents use without seeing the passwords |
+| `vault.enabled`, `vault.url`, `vault.existingSecret`, `vault.write`, `vault.autoApprove`, `vault.apiRequests` | off | The [agents' vault](agent-vault.md#in-kubernetes): accounts agents use without seeing the passwords |
 | `extraEnv` | empty | More environment variables, for example `HTTPS_PROXY` for a corporate proxy |
 
 The volume carries `helm.sh/resource-policy: keep`: `helm uninstall` leaves it, with the logins in it. Delete

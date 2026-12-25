@@ -31,6 +31,8 @@ export interface VaultConfig {
   write?: boolean
   /** Changes that would wait for the user's approval are made without it. */
   autoApprove?: boolean
+  /** The agents that answer API requests get the vault too, so whoever has the API key can use it. */
+  apiRequests?: boolean
 }
 
 const VARIABLES = {
@@ -46,6 +48,8 @@ export function takeVaultConfig(env: NodeJS.ProcessEnv): VaultConfig | null {
   delete env.ADP_VAULT_WRITE
   const autoApprove = env.ADP_VAULT_AUTO_APPROVE === 'true'
   delete env.ADP_VAULT_AUTO_APPROVE
+  const apiRequests = env.ADP_VAULT_API_REQUESTS === 'true'
+  delete env.ADP_VAULT_API_REQUESTS
   const config = Object.fromEntries(Object.entries(VARIABLES).map(([k, name]) => {
     const value = env[name] ?? ''
     delete env[name]
@@ -56,7 +60,7 @@ export function takeVaultConfig(env: NodeJS.ProcessEnv): VaultConfig | null {
   if (missing.length) throw new Error(`the agents' vault needs ${missing.join(', ')}`)
   if (!/^https?:\/\/[^/@]+/.test(config.url) || !URL.canParse(config.url)) throw new Error('ADP_VAULT_URL must be an http(s) address')
   if (config.key.length < 24) throw new Error('ADP_VAULT_KEY must be at least 24 characters long')
-  return { ...config, write, autoApprove }
+  return { ...config, write, autoApprove, apiRequests }
 }
 
 const HIDDEN = '[hidden]'
@@ -295,6 +299,7 @@ export class Vault {
   /** Agents may add and change entries. */
   write: boolean
   autoApprove: boolean
+  apiRequests: boolean
   /** `bw` runs that use the data folder, one after another. */
   private queue: Promise<unknown> = Promise.resolve()
   /** Called when the state for the API tab changes. */
@@ -305,6 +310,7 @@ export class Vault {
     private readonly confirm: (message: string, detail: string, ok: string) => Promise<boolean> = async () => false, private readonly exec: Runner = defaultRun) {
     this.write = config.write ?? false
     this.autoApprove = config.autoApprove ?? false
+    this.apiRequests = config.apiRequests ?? false
   }
 
   get key(): string {

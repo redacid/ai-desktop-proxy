@@ -74,6 +74,8 @@ spec:
               value: {{ .Values.vault.write | quote }}
             - name: ADP_VAULT_AUTO_APPROVE
               value: {{ .Values.vault.autoApprove | quote }}
+            - name: ADP_VAULT_API_REQUESTS
+              value: {{ .Values.vault.apiRequests | quote }}
             {{- range $name, $key := dict "CLIENT_ID" "client-id" "CLIENT_SECRET" "client-secret" "PASSWORD" "password" "KEY" "mcp-key" }}
             - name: ADP_VAULT_{{ $name }}
               valueFrom:

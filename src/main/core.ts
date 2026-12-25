@@ -573,6 +573,7 @@ export class Core extends EventEmitter {
         error = result.ok || result.error === undefined ? null : result.error
       } else if (a.action === 'vault-on' || a.action === 'vault-off') await this.vault.setEnabled(a.action === 'vault-on')
       else if (a.action === 'vault-write') await this.vault.setWrite(a.on, a.autoApprove)
+      else if (a.action === 'vault-api') await this.vault.setApiRequests(a.on)
       else if (a.action === 'vault-check') await this.vault.current?.check()
       else if (a.action === 'vault-remove') await this.vault.remove()
       else if (a.action === 'vault-connect') {

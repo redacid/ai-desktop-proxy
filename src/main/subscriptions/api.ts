@@ -138,11 +138,13 @@ export class SubscriptionApi extends EventEmitter {
         const ran = await this.model(id, model)
         const proxy = (await this.deps.route?.(id)) ?? null
         noteRoute(ran, proxy ? 'proxy' : 'direct')
+        const vault = this.deps.vault?.current
         return ask(id, {
           // Settings from the API tab, not from the request: the request picks only the model.
           program, model: ran, messages, onDelta, signal, tuning: tuning[id],
           env: await this.deps.subscriptions.environment(id, source),
           proxy,
+          vault: vault?.apiRequests ? { url: localVaultUrl(this.deps.prefs().port), key: vault.key } : null,
           // With the caller's functions the process lives for the whole agent loop; the bridge stops it when idle.
           ...(mcpUrl ? { mcpUrl, timeoutMs: SESSION_TIMEOUT_MS } : {})
         })
@@ -202,7 +204,7 @@ export class SubscriptionApi extends EventEmitter {
   }
 
   private async vaultState(base: string, vault: ApiPrefs['vault']): Promise<VaultState> {
-    const state = this.deps.vault?.state() ?? { managed: false, enabled: false, url: vault.url, clientId: vault.clientId, saved: false, key: '', write: false, autoApprove: false, accounts: null, error: null }
+    const state = this.deps.vault?.state() ?? { managed: false, enabled: false, url: vault.url, clientId: vault.clientId, saved: false, key: '', write: false, autoApprove: false, apiRequests: false, accounts: null, error: null }
     const agents = await this.deps.vault?.agents?.state(localVaultUrl(this.deps.prefs().port), state.key)
     return { ...state, mcpUrl: `${base}/mcp/vault`, agents: agents ?? null }
   }

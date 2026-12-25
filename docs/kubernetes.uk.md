@@ -77,7 +77,7 @@ helm upgrade --install adp oci://ghcr.io/redacid/charts/ai-desktop-proxy -n ai -
 | `api.publicUrl` | Адреса на вкладці API, типово перший хост Ingress для API |
 | `persistence.size`, `persistence.storageClass`, `persistence.existingClaim` | Розмір, клас сховища або наявний PVC |
 | `resources` | Запит 256 МіБ, ліміт 4 ГіБ. Врахуйте до чотирьох процесів CLI й додаткову пам’ять для headroom |
-| `vault.enabled`, `vault.url`, `vault.existingSecret`, `vault.write`, `vault.autoApprove` | [Сховище для агентів](agent-vault.uk.md#у-kubernetes): записи, якими агенти користуються, не бачачи паролів |
+| `vault.enabled`, `vault.url`, `vault.existingSecret`, `vault.write`, `vault.autoApprove`, `vault.apiRequests` | [Сховище для агентів](agent-vault.uk.md#у-kubernetes): записи, якими агенти користуються, не бачачи паролів |
 | `extraEnv` | Додаткові змінні середовища, наприклад `HTTPS_PROXY` |
 
 Через `helm.sh/resource-policy: keep` команда `helm uninstall` залишає PVC разом із даними входу. Видаліть його окремо, коли дані більше не потрібні.

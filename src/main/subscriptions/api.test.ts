@@ -52,7 +52,7 @@ describe('chooseModel', () => {
 describe('SubscriptionApi request log', () => {
   it('takes the setting when it applies the settings, which are loaded after it is made', async () => {
     let prefs: ApiPrefs = { enabled: false, port: 8879, key: 'k', sources, tuning, jetbrains: false, logRequests: false, transcription,
-      vault: { enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false } }
+      vault: { enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false, apiRequests: false } }
     const api = new SubscriptionApi({
       prefs: () => prefs, save: async (p) => { prefs = p }, subscriptions: {} as Subscriptions, portOwner: async () => null
     })

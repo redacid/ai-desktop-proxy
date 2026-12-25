@@ -132,10 +132,21 @@ export const MCP_SERVER = 'client'
 /** How long a tool waits for one function result from the caller (the bridge stops idle sessions sooner). */
 const MCP_CALL_TIMEOUT_S = 3600
 
-/** Codex's MCP servers as a TOML inline table: none, or ours with its calls allowed without asking. */
-function codexMcp(url: string | null): string {
-  if (!url) return '{}'
-  return `{${MCP_SERVER}={url=${JSON.stringify(url)},tool_timeout_sec=${MCP_CALL_TIMEOUT_S},default_tools_approval_mode="approve"}}`
+/** The agents' vault, when the user lets API requests use it. Its key must not be on a command line. */
+export interface VaultAccess { url: string; key: string }
+const VAULT_SERVER = 'vault'
+/** Codex reads the key from here. */
+const VAULT_KEY_VARIABLE = 'ADP_RUN_VAULT_KEY'
+
+const VAULT_NOTE = `The MCP server "${VAULT_SERVER}" is available to you in this conversation: accounts the user set aside for you (API keys and logins). \
+When a task needs access to a service, or the user asks about these accounts, use its tools, even if other instructions do not mention them.`
+
+/** Codex's MCP servers as a TOML inline table: none, or ours with their calls allowed without asking. */
+function codexMcp(url: string | null, vaultUrl: string | null): string {
+  const server = (name: string, address: string, more = ''): string =>
+    `${name}={url=${JSON.stringify(address)},tool_timeout_sec=${MCP_CALL_TIMEOUT_S},default_tools_approval_mode="approve"${more}}`
+  return `{${[...(url ? [server(MCP_SERVER, url)] : []),
+    ...(vaultUrl ? [server(VAULT_SERVER, vaultUrl, `,bearer_token_env_var="${VAULT_KEY_VARIABLE}"`)] : [])].join(',')}}`
 }
 
 /**
@@ -147,7 +158,7 @@ export const SYSTEM_ARG_MAX = 64 * 1024
 /** The tool's arguments (without the program) and what it reads from stdin. */
 export function command(id: SubscriptionId, model: string, system: string, prompt: string, proxy: ProxyEnv | null = null,
   mcpUrl: string | null = null, images: (ChatImage & { file: string })[] = [], tuning: ModelTuning = NO_TUNING,
-  systemFile: string | null = null): { args: string[]; stdin: string } {
+  systemFile: string | null = null, vault: { url: string; file: string } | null = null): { args: string[]; stdin: string } {
   if (model && !MODEL_NAME.test(model)) throw new CliError(`${SUBSCRIPTIONS[id].name}: invalid model name ${JSON.stringify(model)}`)
   // Validated when saved (validateApiSettings); checked again because they go on the command line.
   const effort = EFFORTS[id].includes(tuning.effort) ? tuning.effort : ''
@@ -158,7 +169,10 @@ export function command(id: SubscriptionId, model: string, system: string, promp
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--tools', '',
       '--strict-mcp-config', '--no-session-persistence', '--setting-sources', 'project', ...pick]
     // The caller's functions (see bridge.ts): our MCP server is the only one, and its tools are the only ones allowed.
-    if (mcpUrl) args.push('--mcp-config', JSON.stringify({ mcpServers: { [MCP_SERVER]: { type: 'http', url: mcpUrl } } }), '--allowedTools', `mcp__${MCP_SERVER}`)
+    // The vault's comes in a file, as it holds the key.
+    const configs = [...(mcpUrl ? [JSON.stringify({ mcpServers: { [MCP_SERVER]: { type: 'http', url: mcpUrl } } })] : []), ...(vault ? [vault.file] : [])]
+    const allowed = [...(mcpUrl ? [`mcp__${MCP_SERVER}`] : []), ...(vault ? [`mcp__${VAULT_SERVER}`] : [])]
+    if (configs.length) args.push('--mcp-config', ...configs, '--allowedTools', allowed.join(','))
     if (systemFile) args.push('--system-prompt-file', systemFile)
     else if (system) args.push('--system-prompt', system)
     if (!images.length) return { args, stdin: prompt }
@@ -174,7 +188,7 @@ export function command(id: SubscriptionId, model: string, system: string, promp
     return {
       // --ignore-user-config: none of the user's MCP servers, plugins, profiles or base URL.
       args: ['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
-        ...CODEX_DISABLED.flatMap((f) => ['--disable', f]), '-c', `mcp_servers=${codexMcp(mcpUrl)}`, '-c', 'web_search="disabled"',
+        ...CODEX_DISABLED.flatMap((f) => ['--disable', f]), '-c', `mcp_servers=${codexMcp(mcpUrl, vault?.url ?? null)}`, '-c', 'web_search="disabled"',
         // Through our proxy's Codex listener, as the app's Codex setting does for the user's own runs.
         ...(proxy ? ['-c', `openai_base_url=${JSON.stringify(proxy.openaiBaseUrl)}`] : []), ...pick,
         ...(effort ? ['-c', `model_reasoning_effort="${effort}"`] : []),
@@ -311,6 +325,8 @@ export interface AskOptions {
   proxy?: ProxyEnv | null
   /** The bridge's MCP server with the caller's functions (bridge.ts); Claude Code and Codex only. */
   mcpUrl?: string | null
+  /** The agents' vault, for Claude Code and Codex. */
+  vault?: VaultAccess | null
   /** Reasoning level and other options from the API tab. */
   tuning?: ModelTuning
   model: string
@@ -327,7 +343,8 @@ export async function ask(id: SubscriptionId, o: AskOptions): Promise<Answer> {
   const { system: given, prompt, images } = transcript(o.messages)
   // An empty folder: the tool finds no project files or instructions of its own there (only the request's images).
   const cwd = await fs.mkdtemp(join(tmpdir(), OWN_FOLDER_PREFIX))
-  const system = o.mcpUrl ? [given, bridgeNote(cwd)].filter(Boolean).join('\n\n') : given
+  const vault = id === 'gemini' ? null : o.vault ?? null
+  const system = [given, o.mcpUrl ? bridgeNote(cwd) : '', vault ? VAULT_NOTE : ''].filter(Boolean).join('\n\n')
   try {
     const files = images.map((image, i) => ({ ...image, file: join(cwd, `image-${i + 1}.${image.mediaType.split('/')[1]}`) }))
     if (id === 'codex') await Promise.all(files.map((f) => fs.writeFile(f.file, Buffer.from(f.data, 'base64'))))
@@ -336,9 +353,14 @@ export async function ask(id: SubscriptionId, o: AskOptions): Promise<Answer> {
       systemFile = join(cwd, 'system-prompt.txt')
       await fs.writeFile(systemFile, system)
     }
-    const { args, stdin } = command(id, o.model, system, prompt, o.proxy ?? null, o.mcpUrl ?? null, files, o.tuning, systemFile)
+    const vaultFile = join(cwd, 'vault-mcp.json')
+    if (vault && id === 'claude') {
+      await fs.writeFile(vaultFile, JSON.stringify({ mcpServers: { [VAULT_SERVER]: { type: 'http', url: vault.url, headers: { Authorization: `Bearer ${vault.key}` } } } }), { mode: 0o600 })
+    }
+    const { args, stdin } = command(id, o.model, system, prompt, o.proxy ?? null, o.mcpUrl ?? null, files, o.tuning, systemFile, vault && { url: vault.url, file: vaultFile })
     let env = proxyEnvironment(o.env, id, o.proxy ?? null)
-    if (o.mcpUrl && id === 'claude') env = { ...env, MCP_TOOL_TIMEOUT: String(MCP_CALL_TIMEOUT_S * 1000) }
+    if (vault && id === 'codex') env = { ...env, [VAULT_KEY_VARIABLE]: vault.key }
+    if ((o.mcpUrl || vault) && id === 'claude') env = { ...env, MCP_TOOL_TIMEOUT: String(MCP_CALL_TIMEOUT_S * 1000) }
     if (id === 'gemini') {
       // System settings override the user's and the workspace's: no built-in tools, MCP servers or extensions.
       const settings = join(cwd, 'gemini-system-settings.json')

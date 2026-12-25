@@ -396,6 +396,8 @@ export interface VaultState {
   write: boolean
   /** ... also what would otherwise wait for the user's approval. */
   autoApprove: boolean
+  /** The agents that answer API requests get the vault too. */
+  apiRequests: boolean
   /** Entries found at the last reading; null before one or after a failure. */
   accounts: number | null
   error: string | null
@@ -450,6 +452,7 @@ export type ApiAction =
   | { action: 'vault-save'; url: string; clientId: string; clientSecret: string; password: string }
   | { action: 'vault-connect' | 'vault-disconnect'; agent: VaultAgent }
   | { action: 'vault-write'; on: boolean; autoApprove?: boolean }
+  | { action: 'vault-api'; on: boolean }
   | { action: 'vault-on' | 'vault-off' | 'vault-check' | 'vault-remove' }
 
 /** A question the server build asks in the browser where the desktop shows a native dialog. */

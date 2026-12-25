@@ -68,9 +68,9 @@ describe('takeVaultConfig', () => {
     expect(env).toEqual({ PATH: '/bin' })
   })
   it('lets agents change entries, with or without approval, only when told to', () => {
-    expect(takeVaultConfig({ ...full })).toMatchObject({ write: false, autoApprove: false })
-    const env: NodeJS.ProcessEnv = { ...full, ADP_VAULT_WRITE: 'true', ADP_VAULT_AUTO_APPROVE: 'true' }
-    expect(takeVaultConfig(env)).toMatchObject({ write: true, autoApprove: true })
+    expect(takeVaultConfig({ ...full })).toMatchObject({ write: false, autoApprove: false, apiRequests: false })
+    const env: NodeJS.ProcessEnv = { ...full, ADP_VAULT_WRITE: 'true', ADP_VAULT_AUTO_APPROVE: 'true', ADP_VAULT_API_REQUESTS: 'true' }
+    expect(takeVaultConfig(env)).toMatchObject({ write: true, autoApprove: true, apiRequests: true })
     expect(env).toEqual({})
   })
   it('is null without settings and refuses a part of them or a short key', () => {
@@ -318,7 +318,7 @@ describe('changes by agents', () => {
 describe('VaultManager', () => {
   const input = { url: 'https://vault.test/', clientId: 'user.abc', clientSecret: 'cs', password: 'master pw' }
   function manager(available = true, environment: VaultConfig | null = null): { m: VaultManager; prefs: () => ApiPrefs['vault'] } {
-    let prefs: ApiPrefs['vault'] = { enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false }
+    let prefs: ApiPrefs['vault'] = { enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false, apiRequests: false }
     const m = new VaultManager({
       root: dir, environment, prefs: () => prefs, save: async (p) => { prefs = p }, confirm: async () => true, log: () => {}, onChange: () => {},
       bw: fakeBw(() => [item()]),
@@ -339,7 +339,7 @@ describe('VaultManager', () => {
     await m.setEnabled(true)
     expect(m.state().accounts).toBe(1)
     await m.remove()
-    expect(prefs()).toEqual({ enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false })
+    expect(prefs()).toEqual({ enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false, apiRequests: false })
   })
 
   it('turns approval off only together with changes, for the open vault and the next one', async () => {
@@ -350,6 +350,10 @@ describe('VaultManager', () => {
     await m.setEnabled(false)
     await m.setEnabled(true)
     expect(m.current).toMatchObject({ write: true, autoApprove: true })
+    expect(m.current?.apiRequests).toBe(false)
+    await m.setApiRequests(true)
+    expect(m.current?.apiRequests).toBe(true)
+    expect(prefs().apiRequests).toBe(true)
     await m.setWrite(false, true)
     expect(m.current).toMatchObject({ write: false, autoApprove: false })
     expect(prefs()).toMatchObject({ write: false, autoApprove: false })

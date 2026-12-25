@@ -251,6 +251,15 @@ function VaultCard({ vault, apiOn, locked, act }: { vault: VaultState; apiOn: bo
           Restart agent sessions after changing this.
         </p>
       )}
+      {vault.saved && (
+        <label className="check">
+          <input type="checkbox" checked={vault.apiRequests} disabled={locked || vault.managed} onChange={(e) => void act({ action: 'vault-api', on: e.target.checked })} />
+          <span> Give the vault to API requests (Claude and Codex)</span>
+        </label>
+      )}
+      {vault.saved && vault.apiRequests && (
+        <p className="detail small">Whoever has the API key can now use every account in the vault. The program that sends the request does not see these calls.</p>
+      )}
       {vault.enabled && vault.managed && vault.agents && (
         <p className="detail small">The agents in this container; for agents elsewhere copy the settings below.</p>
       )}

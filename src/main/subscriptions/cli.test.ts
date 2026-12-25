@@ -147,6 +147,24 @@ describe('caller functions', () => {
     expect(command('codex', '', '', 'x', null, 'http://127.0.0.1:8879/mcp/t').args)
       .toContain('mcp_servers={client={url="http://127.0.0.1:8879/mcp/t",tool_timeout_sec=3600,default_tools_approval_mode="approve"}}')
   })
+  it('gives the vault beside the caller\'s functions, its key never on the command line', async () => {
+    const vault = { url: 'http://127.0.0.1:8879/mcp/vault', file: '/tmp/x/vault-mcp.json' }
+    const claude = command('claude', '', '', 'x', null, 'http://127.0.0.1:8879/mcp/t', [], undefined, null, vault).args
+    expect(claude[claude.indexOf('--mcp-config') + 2]).toBe(vault.file)
+    expect(claude[claude.indexOf('--allowedTools') + 1]).toBe('mcp__client,mcp__vault')
+    expect(command('codex', '', '', 'x', null, null, [], undefined, null, vault).args)
+      .toContain('mcp_servers={vault={url="http://127.0.0.1:8879/mcp/vault",tool_timeout_sec=3600,default_tools_approval_mode="approve",bearer_token_env_var="ADP_RUN_VAULT_KEY"}}')
+
+    const seen = `const a = process.argv.slice(2), i = a.indexOf('--mcp-config')
+      const text = JSON.stringify({ args: a.join(' ').includes('secret-key'), env: process.env.ADP_RUN_VAULT_KEY ?? '', file: i < 0 ? '' : require('fs').readFileSync(a[i + 1], 'utf8') })`
+    const access = { url: vault.url, key: 'secret-key' }
+    const messages = [{ role: 'user' as const, content: 'hi' }]
+    const asClaude = await ask('claude', { program: await fakeTool(`${seen}; console.log(JSON.stringify({ type: 'result', result: text }))`), env: {PATH: process.env.PATH}, model: '', messages, vault: access })
+    expect(JSON.parse(asClaude.text)).toMatchObject({ args: false, env: '', file: expect.stringContaining('Bearer secret-key') })
+    const codex = await fakeTool(`${seen}; console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text } }))`)
+    expect(JSON.parse((await ask('codex', { program: codex, env: {PATH: process.env.PATH}, model: '', messages, vault: access })).text)).toEqual({ args: false, env: 'secret-key', file: '' })
+    expect(JSON.parse((await ask('codex', { program: codex, env: {PATH: process.env.PATH}, model: '', messages })).text).env).toBe('')
+  })
   it('writes earlier calls and results into the transcript', () => {
     const { prompt } = transcript([
       { role: 'user', content: 'Weather?' },
