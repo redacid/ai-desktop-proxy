@@ -103,6 +103,25 @@ it in the background at most every 10 minutes (each run re-reads all logs for a 
 tokens for the last 14 days, cache reads and today's cost. These numbers are what you spent, not what the other tools
 saved: compare days before and after turning a tool on.
 
+## MCP servers for API requests
+
+Programs that use the app's [API](api.md), such as n8n, normally get no MCP servers. Turn on **MCP servers for API
+requests** on the API tab, and Claude Code or Codex uses the servers connected to it here while it writes the answer. The
+program needs no setting. The switch is off at first.
+
+| Server | What an API request can do with it |
+|---|---|
+| Context7 | Everything |
+| MarkItDown | Convert web addresses and `data:` content. Files on this machine cannot be opened |
+| Codebase Memory | Search and read the projects already indexed. It cannot index, change or delete them (desktop only) |
+| Serena | Not available: it works in a project folder, and a request has none |
+
+- Whoever has the API key can use these servers. MarkItDown opens any web address this machine reaches, also inside
+  your network or cluster.
+- Servers **set up elsewhere** are not passed on, nor are they given to Gemini or to requests passed straight to Anthropic.
+- The servers start with each request, so answers come a little later. The first request after connecting one also downloads it.
+- The program does not see or approve these calls.
+
 ## What Remove from system does
 
 | Tool | Stop (keeps it installed) | Remove from system |

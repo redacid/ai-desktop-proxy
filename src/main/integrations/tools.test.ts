@@ -626,3 +626,32 @@ describe('Caveman and the style plugins', () => {
     expect(styleConflicts([t('ponytail-claude', true, true)], 'ponytail')).toEqual([])
   })
 })
+
+describe('MCP servers for API requests', () => {
+  it('gives each client the app\'s own registrations only, without file access or changes', async () => {
+    const f = await fixture()
+    const claudeConfig = join(f.root, 'claude', '.claude.json')
+    await fs.mkdir(join(f.root, 'claude'), { recursive: true })
+    await fs.writeFile(claudeConfig, JSON.stringify({ mcpServers: {
+      markitdown: { command: '/fake/uvx', args: ['--from', 'markitdown-mcp==0.0.1a9', 'markitdown-mcp'], env: { SECRET: 'x' } },
+      context7: { command: 'my-own-context7', args: [] },
+      'codebase-memory': { command: '/fake/npx', args: ['-y', 'codebase-memory-mcp@0.13.0'] },
+      serena: { command: '/fake/uvx', args: ['--from', 'serena-agent==1.0.0', 'serena'] }
+    } }))
+    const manager = new ToolManager({ ...f.deps, claudeConfig })
+    const servers = await manager.apiServers('claude')
+    expect(servers.map((s) => s.name)).toEqual(['markitdown', 'codebase-memory'])
+    expect(servers[0].args).toContain('markitdown-mcp==0.0.1a9')
+    expect(servers[0].args.at(-1)).toContain('startswith(("http:", "https:", "data:"))')
+    expect(JSON.stringify(servers)).not.toContain('SECRET')
+    expect(servers[1].args).toEqual(['-y', 'codebase-memory-mcp@0.13.0', '--tool-profile=analysis'])
+    expect(await manager.apiServers('codex')).toEqual([])
+  })
+  it('offers and checks only the tools it was given', async () => {
+    const f = await fixture()
+    const manager = new ToolManager({ ...f.deps, ids: ['markitdown', 'context7'] })
+    expect((await manager.refresh()).map((t) => t.id)).toEqual(['markitdown', 'context7'])
+    expect(f.request).toHaveBeenCalledTimes(2)
+    await expect(manager.plan('rtk', 'install')).rejects.toThrow('Unknown tool action')
+  })
+})

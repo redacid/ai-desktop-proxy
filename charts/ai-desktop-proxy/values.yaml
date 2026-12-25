@@ -97,6 +97,8 @@ vault:
   write: false
   # With write: make every change without approval. An agent can then add any address to an account and send its secrets there.
   autoApprove: false
+  # Give the vault to the agents that answer API requests (/v1/...). Whoever has the API key can then use every account in it.
+  apiRequests: false
 
 extraEnv: []
 resources:

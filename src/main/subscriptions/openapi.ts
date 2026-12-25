@@ -304,7 +304,7 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
           summary: "MCP server of the agents' vault",
           description: 'For MCP clients (streamable HTTP, JSON responses), with the key from the Agents\' vault card, not the API key. Its tools: '
             + '`list_accounts` lists the accounts without secrets; `http_request` sends a request to an address saved in an account, with '
-            + 'placeholders such as `{{password}}` filled in and hidden in the answer. `add_account`, `add_account_template`, `update_account` and `add_ssh_key` are there when the user lets agents change the vault. 404 while the vault is off.',
+            + 'placeholders such as `{{password}}` filled in and hidden in the answer. `add_account`, `add_account_template`, `update_account` and `add_ssh_key` are there when the user lets agents change the vault. The agents that answer `/v1` requests get the vault only when the user turns that on. 404 while the vault is off.',
           requestBody: {
             required: true,
             content: { 'application/json': {

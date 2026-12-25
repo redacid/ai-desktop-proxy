@@ -102,7 +102,7 @@ room for images.
 | `api.publicUrl` | first API ingress host | The address shown on the API tab |
 | `persistence.size` / `storageClass` / `existingClaim` | `10Gi` / default / empty | The data volume |
 | `resources` | 256 MiB requested, 4 GiB limit | Each request runs a CLI process, up to four at once; headroom needs more |
-| `vault.enabled`, `vault.url`, `vault.existingSecret`, `vault.write`, `vault.autoApprove` | off | The [agents' vault](agent-vault.md#in-kubernetes): accounts agents use without seeing the passwords |
+| `vault.enabled`, `vault.url`, `vault.existingSecret`, `vault.write`, `vault.autoApprove`, `vault.apiRequests` | off | The [agents' vault](agent-vault.md#in-kubernetes): accounts agents use without seeing the passwords |
 | `extraEnv` | empty | More environment variables, for example `HTTPS_PROXY` for a corporate proxy |
 
 The volume carries `helm.sh/resource-policy: keep`: `helm uninstall` leaves it, with the logins in it. Delete
@@ -170,7 +170,9 @@ docker run -d --name ai-desktop-proxy -p 127.0.0.1:8080:8080 -p 127.0.0.1:8879:8
 ## Limits
 
 - One pod only: the volume is written by one app at a time.
-- The Tools tab, routing the client configs of Claude Code and Codex, start at login and app updates are desktop features and are
+- The Tools tab offers MarkItDown and Context7, for the Claude Code and Codex in the container and, with **MCP servers for API requests**
+  on the API tab, [for API requests](tools.md#mcp-servers-for-api-requests). Their downloads take about 0.6 GB of the volume. The other tools need a desktop or a project folder.
+- Routing the client configs of Claude Code and Codex, start at login and app updates are desktop features and are
   not in the container.
 - The CLI route cannot relay Auto mode checks. Use the native Claude route with eligible credentials; see
   [Claude Code in auto mode](api.md#claude-code-in-auto-mode).

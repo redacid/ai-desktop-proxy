@@ -24,9 +24,9 @@ describe('AppStore', () => {
     const s = await new AppStore(path).load()
     const none = { model: '', effort: '', verbosity: '', fast: false }
     expect(s.api).toEqual({
-      vault: { enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false },
+      vault: { enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false, apiRequests: false },
       enabled: true, port: 8879, key: '', sources: { claude: 'existing', codex: 'app', gemini: 'existing' },
-      tuning: { claude: none, codex: { ...none, effort: 'high', fast: true }, gemini: none }, jetbrains: false, logRequests: false,
+      tuning: { claude: none, codex: { ...none, effort: 'high', fast: true }, gemini: none }, jetbrains: false, logRequests: false, mcpTools: false,
       transcription: { enabled: false, engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voice: '', voicestudio: { url: 'http://127.0.0.1:3900', key: '' } }
     })
   })

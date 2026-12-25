@@ -77,7 +77,7 @@ helm upgrade --install adp oci://ghcr.io/redacid/charts/ai-desktop-proxy -n ai -
 | `api.publicUrl` | Адреса на вкладці API, типово перший хост Ingress для API |
 | `persistence.size`, `persistence.storageClass`, `persistence.existingClaim` | Розмір, клас сховища або наявний PVC |
 | `resources` | Запит 256 МіБ, ліміт 4 ГіБ. Врахуйте до чотирьох процесів CLI й додаткову пам’ять для headroom |
-| `vault.enabled`, `vault.url`, `vault.existingSecret`, `vault.write`, `vault.autoApprove` | [Сховище для агентів](agent-vault.uk.md#у-kubernetes): записи, якими агенти користуються, не бачачи паролів |
+| `vault.enabled`, `vault.url`, `vault.existingSecret`, `vault.write`, `vault.autoApprove`, `vault.apiRequests` | [Сховище для агентів](agent-vault.uk.md#у-kubernetes): записи, якими агенти користуються, не бачачи паролів |
 | `extraEnv` | Додаткові змінні середовища, наприклад `HTTPS_PROXY` |
 
 Через `helm.sh/resource-policy: keep` команда `helm uninstall` залишає PVC разом із даними входу. Видаліть його окремо, коли дані більше не потрібні.
@@ -116,4 +116,4 @@ docker run -d --name ai-desktop-proxy -p 127.0.0.1:8080:8080 -p 127.0.0.1:8879:8
 
 ## Обмеження
 
-Використовуйте лише один под для запису в том. Вкладка Tools, керування конфігураціями настільних клієнтів, автозапуск і вбудоване оновлення доступні в настільній версії. Вхід Gemini CLI інтерактивний і залежить від версії. Для серверних перевірок [Auto mode](api.uk.md#claude-code-й-auto-mode) потрібен прямий маршрут Claude.
+Використовуйте лише один под для запису в том. На вкладці Tools доступні MarkItDown і Context7: для Claude Code та Codex у контейнері, а з перемикачем **MCP servers for API requests** на вкладці API — і [для запитів API](tools.uk.md#mcp-сервери-для-запитів-api). Завантажені сервери займають у томі близько 0,6 ГБ. Керування конфігураціями настільних клієнтів, автозапуск і вбудоване оновлення доступні в настільній версії. Вхід Gemini CLI інтерактивний і залежить від версії. Для серверних перевірок [Auto mode](api.uk.md#claude-code-й-auto-mode) потрібен прямий маршрут Claude.

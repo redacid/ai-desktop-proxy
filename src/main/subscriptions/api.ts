@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { EFFORTS, VERBOSITY, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionId, type SubscriptionInfo, type VaultState } from '@shared/ipc'
 import type { ProxyEnv } from '../proxy-env'
 import type { ApiPrefs } from '../store'
-import { ask, MODEL_NAME, SUBSCRIPTION_IDS } from './cli'
+import { ask, MODEL_NAME, SUBSCRIPTION_IDS, type LocalServer } from './cli'
 import type { JetbrainsAgents } from './jetbrains'
 import type { Subscriptions } from './logins'
 import { noteRoute } from './requestlog'
@@ -31,6 +31,7 @@ export function validateApiSettings(s: ApiSettings, taken: { port: number; what:
   if (!Number.isInteger(s.port) || s.port < 1024 || s.port > 65535) return 'API port must be a whole number from 1024 to 65535'
   if (typeof s.jetbrains !== 'boolean') return 'invalid JetBrains agents setting'
   if (typeof s.logRequests !== 'boolean') return 'invalid request log setting'
+  if (typeof s.mcpTools !== 'boolean') return 'invalid MCP servers setting'
   const t = s.transcription
   if (typeof t?.enabled !== 'boolean' || !WHISPER_MODELS.includes(t.model) || !WHISPER_DEVICES.includes(t.device)
     || !Number.isInteger(t.threads) || t.threads < 0 || t.threads > 1024 || typeof t.language !== 'string' || !/^([a-z]{2,3})?$/.test(t.language)
@@ -83,6 +84,8 @@ export interface SubscriptionApiDeps {
   piper?: Piper
   /** CPUs and NVIDIA GPU for the Audio transcription card. */
   hardware?: () => Promise<{ cpus: number; gpu: string | null }>
+  /** The MCP servers connected to this tool on the Tools tab. */
+  mcpServers?: (id: SubscriptionId) => Promise<LocalServer[]>
   /** The agents' vault behind /mcp/vault. */
   vault?: VaultManager
 }
@@ -138,11 +141,14 @@ export class SubscriptionApi extends EventEmitter {
         const ran = await this.model(id, model)
         const proxy = (await this.deps.route?.(id)) ?? null
         noteRoute(ran, proxy ? 'proxy' : 'direct')
+        const vault = this.deps.vault?.current
         return ask(id, {
           // Settings from the API tab, not from the request: the request picks only the model.
           program, model: ran, messages, onDelta, signal, tuning: tuning[id],
           env: await this.deps.subscriptions.environment(id, source),
           proxy,
+          servers: this.deps.prefs().mcpTools ? await this.deps.mcpServers?.(id) : [],
+          vault: vault?.apiRequests ? { url: localVaultUrl(this.deps.prefs().port), key: vault.key } : null,
           // With the caller's functions the process lives for the whole agent loop; the bridge stops it when idle.
           ...(mcpUrl ? { mcpUrl, timeoutMs: SESSION_TIMEOUT_MS } : {})
         })
@@ -202,7 +208,7 @@ export class SubscriptionApi extends EventEmitter {
   }
 
   private async vaultState(base: string, vault: ApiPrefs['vault']): Promise<VaultState> {
-    const state = this.deps.vault?.state() ?? { managed: false, enabled: false, url: vault.url, clientId: vault.clientId, saved: false, key: '', write: false, autoApprove: false, accounts: null, error: null }
+    const state = this.deps.vault?.state() ?? { managed: false, enabled: false, url: vault.url, clientId: vault.clientId, saved: false, key: '', write: false, autoApprove: false, apiRequests: false, accounts: null, error: null }
     const agents = await this.deps.vault?.agents?.state(localVaultUrl(this.deps.prefs().port), state.key)
     return { ...state, mcpUrl: `${base}/mcp/vault`, agents: agents ?? null }
   }
@@ -255,7 +261,7 @@ export class SubscriptionApi extends EventEmitter {
       const { model, effort, verbosity, fast } = settings.tuning[id]
       return [id, { model, effort, verbosity, fast }]
     })) as Record<SubscriptionId, ModelTuning>
-    await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning, jetbrains: settings.jetbrains, logRequests: settings.logRequests,
+    await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning, jetbrains: settings.jetbrains, logRequests: settings.logRequests, mcpTools: settings.mcpTools,
       transcription: (({ enabled, engine, model, device, threads, language, voice, voicestudio }) => ({
         enabled, engine, model, device, threads, language, voice, voicestudio: { url: voicestudio.url.trim(), key: voicestudio.key }
       }))(settings.transcription) })

@@ -251,6 +251,15 @@ function VaultCard({ vault, apiOn, locked, act }: { vault: VaultState; apiOn: bo
           Restart agent sessions after changing this.
         </p>
       )}
+      {vault.saved && (
+        <label className="check">
+          <input type="checkbox" checked={vault.apiRequests} disabled={locked || vault.managed} onChange={(e) => void act({ action: 'vault-api', on: e.target.checked })} />
+          <span> Give the vault to API requests (Claude and Codex)</span>
+        </label>
+      )}
+      {vault.saved && vault.apiRequests && (
+        <p className="detail small">Whoever has the API key can now use every account in the vault. The program that sends the request does not see these calls.</p>
+      )}
       {vault.enabled && vault.managed && vault.agents && (
         <p className="detail small">The agents in this container; for agents elsewhere copy the settings below.</p>
       )}
@@ -332,8 +341,8 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
     setBusy(true)
     setError(null)
     try {
-      const { enabled, sources, tuning, jetbrains, logRequests, transcription } = state
-      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, logRequests, transcription, ...patch })
+      const { enabled, sources, tuning, jetbrains, logRequests, mcpTools, transcription } = state
+      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, logRequests, mcpTools, transcription, ...patch })
       setState(result.state)
       setPort(String(result.state.port))
       if (result.error) setError(result.error)
@@ -522,6 +531,15 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
         </>}
         {' '}Detection can mistake close languages (Ukrainian for Russian): set the language you speak.
       </p>
+    </section>
+    <section className="card mcp-tools">
+      <header><h2>MCP servers for API requests</h2></header>
+      <label className="check">
+        <input type="checkbox" checked={state.mcpTools} disabled={busy} onChange={(e) => void save({ mcpTools: e.target.checked })} />
+        <span> Give API requests the MCP servers connected on the Tools tab (Claude and Codex)</span>
+      </label>
+      <p className="detail small">MarkItDown, Context7 and Codebase Memory, each for the client it is connected to. Whoever has the API key can then open web
+        addresses this machine reaches and read the code Codebase Memory has indexed. Answers start a little later.</p>
     </section>
     <VaultCard vault={state.vault} apiOn={state.listening} locked={locked} act={act} />
     {error && <p className="error">{error}</p>}

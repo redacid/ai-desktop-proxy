@@ -88,13 +88,26 @@ kubectl -n ai exec -it deploy/adp-ai-desktop-proxy -- sh -c 'cd /data && claude'
 kubectl -n ai exec -it deploy/adp-ai-desktop-proxy -- sh -c 'cd /data && codex'
 ```
 
-- Requests to the API (`/v1/...`) do not get the vault, also after you press the buttons: the API runs the same programs
-  without the MCP servers in their configs.
+- Requests to the API (`/v1/...`) do not get the vault from these buttons; see
+  [Programs that use the API](#programs-that-use-the-api).
 - An agent that runs commands in the pod runs them as the app, and can read the vault's login from the app's
   environment. To keep the login out of its reach, run the agent in a pod of its own.
 - The app cannot reach the configs of agents in other pods or on other computers. For them use **Copy command for Claude Code**
   and **Copy config for Codex**; inside the cluster replace the address with the Service's, for example
   `http://adp-ai-desktop-proxy-api.ai.svc:8879/mcp/vault`.
+
+## Programs that use the API
+
+A program that answers through the app's API, such as the n8n Assistant, an IDE or a chat, has no vault at first, although
+Claude Code or Codex writes its answers. Turn on **Give the vault to API requests** on the card (`vault.apiRequests: true`
+in the chart, or `ADP_VAULT_API_REQUESTS=true`). The program itself needs no setting. Then ask it: "Which accounts can you use?"
+
+- **The API key now opens the vault too**: whoever has it can use every account through an agent. Give the key only to
+  programs you trust with that.
+- The program does not see or approve the vault's calls; they are in the app's output (the pod's log). Text that reaches
+  the program, such as an e-mail or a web page, can mislead the agent, so leave `vault.autoApprove` off here.
+- Only Claude Code and Codex get it. Gemini and requests passed straight to Anthropic (the
+  [native route](api.md#claude-code-in-auto-mode)) do not.
 
 ## What agents can do
 

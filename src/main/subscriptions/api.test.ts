@@ -11,32 +11,32 @@ const transcription = { enabled: false, engine: 'whisper', model: 'small', devic
 
 describe('validateApiSettings', () => {
   it('accepts a free port and known login choices', () => {
-    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription }, [{ port: 8877, what: 'the proxy' }])).toBeNull()
+    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, mcpTools: false, transcription }, [{ port: 8877, what: 'the proxy' }])).toBeNull()
   })
   it('refuses ports out of range or used by the proxy, Codex listener or headroom', () => {
-    expect(validateApiSettings({ enabled: true, port: 80, sources, tuning, jetbrains: false, logRequests: false, transcription }, [])).toMatch(/1024/)
-    expect(validateApiSettings({ enabled: true, port: 8877, sources, tuning, jetbrains: false, logRequests: false, transcription }, [{ port: 8877, what: 'the proxy' }])).toBe('the API port is already used by the proxy')
+    expect(validateApiSettings({ enabled: true, port: 80, sources, tuning, jetbrains: false, logRequests: false, mcpTools: false, transcription }, [])).toMatch(/1024/)
+    expect(validateApiSettings({ enabled: true, port: 8877, sources, tuning, jetbrains: false, logRequests: false, mcpTools: false, transcription }, [{ port: 8877, what: 'the proxy' }])).toBe('the API port is already used by the proxy')
   })
   it('refuses an unknown login choice', () => {
-    expect(validateApiSettings({ enabled: true, port: 8879, sources: { ...sources, gemini: 'other' as 'app' }, tuning, jetbrains: false, logRequests: false, transcription }, [])).toMatch(/gemini/)
+    expect(validateApiSettings({ enabled: true, port: 8879, sources: { ...sources, gemini: 'other' as 'app' }, tuning, jetbrains: false, logRequests: false, mcpTools: false, transcription }, [])).toMatch(/gemini/)
   })
   it('accepts each tool\'s own options and refuses the rest', () => {
     const ok = { ...tuning, claude: { ...NO_TUNING, model: 'opus', effort: 'max' }, codex: { model: 'gpt-6-sol', effort: 'ultra', verbosity: 'low', fast: true } }
-    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning: ok, jetbrains: false, logRequests: false, transcription }, [])).toBeNull()
+    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning: ok, jetbrains: false, logRequests: false, mcpTools: false, transcription }, [])).toBeNull()
     const bad = (id: 'claude' | 'codex' | 'gemini', t: object): string | null =>
-      validateApiSettings({ enabled: true, port: 8879, sources, tuning: { ...tuning, [id]: { ...NO_TUNING, ...t } }, jetbrains: false, logRequests: false, transcription }, [])
+      validateApiSettings({ enabled: true, port: 8879, sources, tuning: { ...tuning, [id]: { ...NO_TUNING, ...t } }, jetbrains: false, logRequests: false, mcpTools: false, transcription }, [])
     expect(bad('claude', { effort: 'ultra' })).toMatch(/reasoning level/)
     expect(bad('gemini', { effort: 'low' })).toMatch(/reasoning level/)
     expect(bad('claude', { verbosity: 'low' })).toMatch(/verbosity/)
     expect(bad('claude', { fast: true })).toMatch(/Fast/)
     expect(bad('codex', { model: '--dangerously-bypass-approvals-and-sandbox' })).toMatch(/default model/)
-    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: 'yes' as unknown as boolean, logRequests: false, transcription }, [])).toMatch(/JetBrains/)
-    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, enabled: true, model: 'huge' as 'small' } }, [])).toMatch(/transcription/)
+    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: 'yes' as unknown as boolean, logRequests: false, mcpTools: false, transcription }, [])).toMatch(/JetBrains/)
+    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, mcpTools: false, transcription: { ...transcription, enabled: true, model: 'huge' as 'small' } }, [])).toMatch(/transcription/)
     for (const bad of [{ device: 'rocm' }, { threads: -1 }, { threads: 1.5 }, { language: 'ukrainian' }, { engine: 'piper' },
       { engine: 'voicestudio', voicestudio: { url: 'ftp://host', key: '' } }, { voicestudio: { url: 'http://127.0.0.1:3900', key: 'a b' } }, { voice: '../../etc/passwd' }, { voice: 'uk_UA-lada' }]) {
-      expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, ...bad } as typeof transcription }, [])).toMatch(/transcription|VoiceStudioRed|Piper/)
+      expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, mcpTools: false, transcription: { ...transcription, ...bad } as typeof transcription }, [])).toMatch(/transcription|VoiceStudioRed|Piper/)
     }
-    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, transcription: { ...transcription, device: 'cuda', threads: 8, language: 'uk' } as unknown as typeof transcription }, [])).toBeNull()
+    expect(validateApiSettings({ enabled: true, port: 8879, sources, tuning, jetbrains: false, logRequests: false, mcpTools: false, transcription: { ...transcription, device: 'cuda', threads: 8, language: 'uk' } as unknown as typeof transcription }, [])).toBeNull()
   })
 })
 
@@ -51,8 +51,8 @@ describe('chooseModel', () => {
 
 describe('SubscriptionApi request log', () => {
   it('takes the setting when it applies the settings, which are loaded after it is made', async () => {
-    let prefs: ApiPrefs = { enabled: false, port: 8879, key: 'k', sources, tuning, jetbrains: false, logRequests: false, transcription,
-      vault: { enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false } }
+    let prefs: ApiPrefs = { enabled: false, port: 8879, key: 'k', sources, tuning, jetbrains: false, logRequests: false, mcpTools: false, transcription,
+      vault: { enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false, apiRequests: false } }
     const api = new SubscriptionApi({
       prefs: () => prefs, save: async (p) => { prefs = p }, subscriptions: {} as Subscriptions, portOwner: async () => null
     })

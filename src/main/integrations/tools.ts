@@ -60,6 +60,19 @@ export const NPX_SERVERS = {
   // The npm package downloads and verifies the release binary on first start; indexes stay in ~/.cache/codebase-memory-mcp.
   'codebase-memory': { pkg: 'codebase-memory-mcp', plugin: 'codebase-memory@codebase-memory', note: 'it indexes code locally into ~/.cache/codebase-memory-mcp' }
 } as const
+/**
+ * Runs MarkItDown's server without its file: addresses. An API request comes from another program, which must not
+ * read this machine's files (in a container also /proc/1/environ, with the app's passwords) through it.
+ */
+const MARKITDOWN_WEB_ONLY = `from markitdown import MarkItDown
+convert = MarkItDown.convert_uri
+def web_only(self, uri, *args, **kwargs):
+    if not uri.strip().lower().startswith(("http:", "https:", "data:")):
+        raise ValueError("Only http:, https: and data: addresses can be converted here")
+    return convert(self, uri, *args, **kwargs)
+MarkItDown.convert_uri = web_only
+from markitdown_mcp.__main__ import main
+main()`
 type NpxKey = keyof typeof NPX_SERVERS
 const npxKey = (id: string): NpxKey | null => id === 'context7' || id === 'codebase-memory' ? id : null
 const mcpKey = (id: ToolId): McpKey | null => id === 'serena' || id === 'markitdown' ? id : null
@@ -271,6 +284,10 @@ const emptyUpdate = (): UpdateEntry => ({ latest: null, checkedAt: null, error: 
 export interface ToolDependencies {
   root: string
   home: string
+  /** The tools to manage; all of them unless given (the server build has only MCP servers). */
+  ids?: ToolId[]
+  /** Claude Code's user config; defaults to ~/.claude.json. */
+  claudeConfig?: string
   /** XDG config dir, where Ponytail band keeps its ledger; defaults to ~/.config. */
   configHome?: string
   /** CODEX_HOME; defaults to ~/.codex. */
@@ -303,15 +320,18 @@ export class ToolManager extends EventEmitter {
   private readonly ccusageFile: string
   private ccusageReport: { stats: ToolStats | null; at: number; error: string | null } | null = null
   private ccusageRunning = false
+  private readonly ids: ToolId[]
   private updates = Object.fromEntries(UPDATE_KEYS.map((k) => [k, emptyUpdate()])) as UpdateCache
-  private tools: ToolInfo[] = IDS.map((id) => ({ id, name: NAMES[id], installed: null, version: null, latest: null,
-    updateAvailable: false, checkedAt: null, error: null, blocked: 'Checking installation…', detail: 'Not checked yet.', stats: null }))
+  private tools: ToolInfo[] = []
   private timer: NodeJS.Timeout | null = null
   private pending: Promise<ToolInfo[]> | null = null
   private mutation = false
 
   constructor(private readonly deps: ToolDependencies) {
     super()
+    this.ids = deps.ids ?? IDS
+    this.tools = this.ids.map((id) => ({ id, name: NAMES[id], installed: null, version: null, latest: null,
+      updateAvailable: false, checkedAt: null, error: null, blocked: 'Checking installation…', detail: 'Not checked yet.', stats: null }))
     this.runner = deps.runner ?? run
     this.stream = deps.stream ?? runStreaming
     this.find = deps.find ?? ((name) => which(name, [join(deps.home, '.local/bin'), join(deps.home, '.cargo/bin')]))
@@ -384,7 +404,7 @@ export class ToolManager extends EventEmitter {
   }
 
   private async check(force: boolean): Promise<ToolInfo[]> {
-    await Promise.all(UPDATE_KEYS.map(async (key) => {
+    await Promise.all([...new Set(this.ids.map(updateKey))].map(async (key) => {
       const previous = this.updates[key]
       const elapsed = this.now() - Date.parse(previous.checkedAt ?? '')
       if (!force && Number.isFinite(elapsed) && elapsed >= 0 && elapsed < UPDATE_INTERVAL_MS) return
@@ -394,7 +414,7 @@ export class ToolManager extends EventEmitter {
     }))
     try { await writeJsonAtomic(this.cacheFile, this.updates) }
     catch (err) { for (const e of Object.values(this.updates)) e.error ??= `Cannot save update cache: ${(err as Error).message}` }
-    this.tools = await Promise.all(IDS.map(async (id): Promise<ToolInfo> => {
+    this.tools = await Promise.all(this.ids.map(async (id): Promise<ToolInfo> => {
       const update = this.updates[updateKey(id)] ?? emptyUpdate()
       const info: ToolInfo = { id, name: NAMES[id], installed: null, version: null, latest: update.latest,
         updateAvailable: false, checkedAt: update.checkedAt, error: update.error, blocked: null, detail: '', stats: null }
@@ -493,9 +513,30 @@ export class ToolManager extends EventEmitter {
       return text === null ? undefined : object(object(parse(text))[key])[name]
     }
     return {
-      claude: await read(join(this.deps.home, '.claude.json'), JSON.parse, 'mcpServers'),
+      claude: await read(this.deps.claudeConfig ?? join(this.deps.home, '.claude.json'), JSON.parse, 'mcpServers'),
       codex: await read(join(this.deps.codexHome ?? join(this.deps.home, '.codex'), 'config.toml'), parseToml, 'mcp_servers')
     }
+  }
+
+  /**
+   * The MCP servers the user connected to this client here, as an API request may run them: only the app's own
+   * registrations, from its pinned packages. Without file access for MarkItDown and with Codebase Memory's
+   * read-only tools; without Serena, which edits the project folder a client runs in and a request has none.
+   */
+  async apiServers(client: 'claude' | 'codex'): Promise<{ name: string; command: string; args: string[] }[]> {
+    const servers = []
+    for (const id of ['markitdown', 'context7', 'codebase-memory'] as const) {
+      const entry = (await this.mcpEntries(id))[client]
+      const npx = npxKey(id)
+      const version = npx ? npxPin(entry, NPX_SERVERS[npx].pkg) : mcpPin(entry, MCP_SERVERS.markitdown.pkg)
+      const command = version && await this.find(npx ? 'npx' : 'uvx')
+      if (!command) continue
+      const { pkg, uv } = MCP_SERVERS.markitdown
+      servers.push({ name: id, command, args: npx
+        ? ['-y', `${NPX_SERVERS[npx].pkg}@${version}`, ...(npx === 'codebase-memory' ? ['--tool-profile=analysis'] : [])]
+        : ['--python', MCP_PYTHON, ...uv, '--from', `${pkg}==${version}`, 'python', '-c', MARKITDOWN_WEB_ONLY] })
+    }
+    return servers
   }
 
   /** npx-run servers: ours when npx runs our pinned package; the client's own plugin for it counts as set up elsewhere. */
@@ -581,7 +622,7 @@ export class ToolManager extends EventEmitter {
 
   /** Build reviewable commands before the confirmation dialog; this never installs anything. */
   async plan(id: ToolId, action: ToolAction): Promise<ToolPlan> {
-    if (!IDS.includes(id) || !['install', 'update', 'connect-claude', 'connect-codex', 'disconnect-claude', 'disconnect-codex', 'remove', 'stop', 'start', 'uninstall', 'dashboard-start', 'dashboard-stop'].includes(action)) throw new Error('Unknown tool action')
+    if (!this.ids.includes(id) || !['install', 'update', 'connect-claude', 'connect-codex', 'disconnect-claude', 'disconnect-codex', 'remove', 'stop', 'start', 'uninstall', 'dashboard-start', 'dashboard-stop'].includes(action)) throw new Error('Unknown tool action')
     await this.refresh()
     const info = this.tools.find((e) => e.id === id)!
     if (info.blocked) throw new Error(info.blocked)
