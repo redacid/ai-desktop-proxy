@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { EFFORTS, VERBOSITY, type ApiAction, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionInfo, type AudioEngine, type VaultState, type WhisperDevice, type WhisperModel } from '@shared/ipc'
+import { EFFORTS, VERBOSITY, type ApiAction, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionInfo, type AudioEngine, type VaultAgent, type VaultAgentState, type VaultState, type WhisperDevice, type WhisperModel } from '@shared/ipc'
 
 const SOURCE_LABEL: Record<LoginSource, string> = {
   existing: 'Your own login',
@@ -162,6 +162,12 @@ function VoiceStudioFields({ value, onSave }: { value: { url: string; key: strin
   </>
 }
 
+const AGENTS: [VaultAgent, string][] = [['claude', 'Claude Code'], ['codex', 'Codex']]
+const AGENT_STATE: Record<VaultAgentState, string> = {
+  missing: 'not installed', off: 'not added', on: 'added for all projects', stale: 'added with an old address or key',
+  'by-hand': 'added by hand', foreign: 'has another MCP server named "vault"', unreadable: 'its config could not be read'
+}
+
 /** The agents' vault: its login (the secrets are sent once and never come back), and how agents connect to it. */
 function VaultCard({ vault, apiOn, locked, act }: { vault: VaultState; apiOn: boolean; locked: boolean; act: (a: ApiAction) => Promise<void> }): React.JSX.Element {
   const [url, setUrl] = useState(vault.url)
@@ -225,6 +231,20 @@ function VaultCard({ vault, apiOn, locked, act }: { vault: VaultState; apiOn: bo
           {editing && <button onClick={() => setEditing(false)}>Cancel</button>}
         </fieldset>
       )}
+      {vault.enabled && vault.agents && AGENTS.map(([agent, name]) => {
+        const state = vault.agents![agent]
+        return (
+          <p key={agent}>
+            {name}: {AGENT_STATE[state]}{' '}
+            {(state === 'off' || state === 'stale') && (
+              <button disabled={locked} onClick={() => void act({ action: 'vault-connect', agent })}>{state === 'off' ? `Add to ${name}` : 'Update'}</button>
+            )}{' '}
+            {(state === 'on' || state === 'stale') && (
+              <button className="link" disabled={locked} onClick={() => void act({ action: 'vault-disconnect', agent })}>Remove from {name}</button>
+            )}
+          </p>
+        )
+      })}
       {vault.saved && (
         <p>
           {vault.enabled && <>
@@ -241,7 +261,8 @@ function VaultCard({ vault, apiOn, locked, act }: { vault: VaultState; apiOn: bo
       <p className="detail small">
         {!editable ? 'Set with the vault values of the Helm chart (or the ADP_VAULT_ variables). ' : 'Use an account made only for agents, never your own. The client ID and secret are in its web vault under Settings → Security → Keys; '
           + 'the secrets are kept encrypted with the system keyring. '}
-        Codex reads the copied lines from <code>~/.codex/config.toml</code>. Both copies contain the vault&apos;s key.
+        {vault.agents && 'Restart agent sessions after adding the vault. '}
+        The copies are for agents on other computers and contain the vault&apos;s key; the Codex lines go at the end of <code>~/.codex/config.toml</code>.
       </p>
     </section>
   )

@@ -5,6 +5,7 @@ import { runStreaming } from '../proxy/exec'
 import { which } from '../proxy/tools'
 import type { ApiPrefs } from '../store'
 import { newKey } from './server'
+import type { VaultAgents } from './vault-agents'
 import { bwRunner, Vault, type BwRunner, type VaultConfig } from './vault'
 
 export const BW_PACKAGE = '@bitwarden/cli@2026.11.2'
@@ -28,6 +29,8 @@ export interface VaultManagerDeps {
   /** Install output. */
   log: (line: string) => void
   onChange: () => void
+  /** Desktop only: the vault's entries in the agents' configs. */
+  agents?: VaultAgents
   /** Tests replace the `bw` runner and thereby skip looking for it. */
   bw?: BwRunner
 }
@@ -42,11 +45,15 @@ export class VaultManager {
 
   constructor(private readonly deps: VaultManagerDeps) {}
 
+  get agents(): VaultAgents | undefined {
+    return this.deps.agents
+  }
+
   private get folder(): string {
     return join(this.deps.root, 'vault')
   }
 
-  state(): Omit<VaultState, 'mcpUrl'> {
+  state(): Omit<VaultState, 'mcpUrl' | 'agents'> {
     const { environment } = this.deps
     const { enabled, url, clientId, secret, key } = this.deps.prefs()
     const read = this.current?.state() ?? { accounts: null, error: null }
@@ -130,7 +137,9 @@ export class VaultManager {
   async remove(): Promise<void> {
     if (this.deps.environment) return
     if (!(await this.deps.confirm("Remove the agents' vault?",
-      'The stored client secret, master password and MCP key, and the local copy of the vault, are deleted from this computer. The account on the server stays.', 'Remove'))) return
+      'The stored client secret, master password and MCP key, the local copy of the vault, and the entries the app added to Claude Code and Codex are deleted from this computer. The account on the server stays.', 'Remove'))) return
+    // First: their entries hold the key.
+    for (const agent of ['claude', 'codex'] as const) await this.deps.agents?.disconnect(agent)
     await this.deps.save({ enabled: false, url: '', clientId: '', secret: '', key: '' })
     await this.start()
     await fs.rm(this.folder, { recursive: true, force: true })

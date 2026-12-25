@@ -33,8 +33,15 @@ account read-only access to it.
 2. Enter the server address, the client ID and secret, and the account's master password, and press **Check and save**.
    When the Bitwarden CLI (`bw`) is missing, the app asks before installing it with npm into its own folder; Node.js 22
    or newer is needed. The settings are kept only if the vault opens.
-3. Connect the agents, once: **Copy command for Claude Code** and run it in a terminal; **Copy config for Codex** and
-   paste it at the end of `~/.codex/config.toml`. Restart their sessions.
+3. Press **Add to Claude Code** and **Add to Codex**, once. The vault is added for all your projects. Restart the
+   agents' sessions.
+
+For Claude Code the app runs `claude mcp add-json` at user scope; the key stays in a file of the app that only you can
+read. For Codex it adds a marked block at the end of `~/.codex/config.toml`, after a backup, and makes the file private,
+as the block contains the key. **Update** appears when the address or key has changed; **Remove from …** takes out only
+what the app added. A server named `vault` that you set up yourself is left alone.
+
+For agents on other computers use **Copy command for Claude Code** and **Copy config for Codex**.
 
 The secret and the master password are encrypted with the system keyring (GNOME Keyring or KWallet); without a keyring
 the app does not store them. The app keeps its own `bw` data folder, so your own Bitwarden login in `bw`, the browser

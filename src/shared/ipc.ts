@@ -395,7 +395,16 @@ export interface VaultState {
   /** Logins found at the last reading; null before one or after a failure. */
   accounts: number | null
   error: string | null
+  /** Whether the agents on this computer have the vault's MCP server; null in the server build. */
+  agents: Record<VaultAgent, VaultAgentState> | null
 }
+
+export type VaultAgent = 'claude' | 'codex'
+/**
+ * `missing`: the agent is not installed; `stale`: our entry has an old address or key; `by-hand`: a working entry the
+ * app did not make; `foreign`: another server named "vault"; `unreadable`: its config does not parse.
+ */
+export type VaultAgentState = 'missing' | 'off' | 'on' | 'stale' | 'by-hand' | 'foreign' | 'unreadable'
 
 export const IPC = {
   getUpdate: 'update:get',
@@ -435,6 +444,7 @@ export type ApiAction =
   | { action: 'login' | 'cancel-login' | 'logout' | 'install'; provider: SubscriptionId }
   | { action: 'send-code'; provider: SubscriptionId; code: string }
   | { action: 'vault-save'; url: string; clientId: string; clientSecret: string; password: string }
+  | { action: 'vault-connect' | 'vault-disconnect'; agent: VaultAgent }
   | { action: 'vault-on' | 'vault-off' | 'vault-check' | 'vault-remove' }
 
 /** A question the server build asks in the browser where the desktop shows a native dialog. */

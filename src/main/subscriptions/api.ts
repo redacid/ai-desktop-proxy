@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { EFFORTS, VERBOSITY, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionId, type SubscriptionInfo } from '@shared/ipc'
+import { EFFORTS, VERBOSITY, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionId, type SubscriptionInfo, type VaultState } from '@shared/ipc'
 import type { ProxyEnv } from '../proxy-env'
 import type { ApiPrefs } from '../store'
 import { ask, MODEL_NAME, SUBSCRIPTION_IDS } from './cli'
@@ -196,11 +196,14 @@ export class SubscriptionApi extends EventEmitter {
       subscriptions: await this.subscriptionInfos(force),
       jetbrainsError: this.jetbrainsError,
       hardware: (await this.deps.hardware?.()) ?? { cpus: 0, gpu: null },
-      vault: {
-        ...(this.deps.vault?.state() ?? { managed: false, enabled: false, url: vault.url, clientId: vault.clientId, saved: false, key: '', accounts: null, error: null }),
-        mcpUrl: `${base}/mcp/vault`
-      }
+      vault: await this.vaultState(base, vault)
     }
+  }
+
+  private async vaultState(base: string, vault: ApiPrefs['vault']): Promise<VaultState> {
+    const state = this.deps.vault?.state() ?? { managed: false, enabled: false, url: vault.url, clientId: vault.clientId, saved: false, key: '', accounts: null, error: null }
+    const mcpUrl = `${base}/mcp/vault`
+    return { ...state, mcpUrl, agents: (await this.deps.vault?.agents?.state(mcpUrl, state.key)) ?? null }
   }
 
   /** Starts or stops the server to match the settings; a key is made on first use. */
