@@ -16,7 +16,7 @@ to use the vault when it connects, so there is nothing to explain in each sessio
 3. In each entry fill in:
     - **Website (URI)**: the service's address. Requests go only to the same scheme, host and port. Entries whose match
       detection is *Regular expression* or *Never* cannot be used with that address.
-    - **Password**, or a custom field of the type *Hidden* for tokens.
+    - **Password**, or a custom field of the type *Hidden* (or *Text*) for tokens.
     - **Notes**: what the account is for, how to sign in (for example "header `PRIVATE-TOKEN` with the field `token`"),
       and what the agent must not do. Agents read the notes, so keep secrets out of them.
 4. In the account's web vault open **Settings → Security → Keys** and view the **API key**: you need its
@@ -88,7 +88,7 @@ Changes on the server show up within a minute; **Read again** on the card takes 
 
 - Only HTTP requests: SSH, databases and login forms in a browser are not supported yet.
 - Redirects are returned to the agent, not followed. Cookies are not shown.
-- The password and hidden fields are replaced with `[hidden]` in answers, also when encoded for a URL, JSON or base64.
+- The password and the text and hidden custom fields (four characters or longer) are replaced with `[hidden]` in answers, also when encoded for a URL, JSON or base64.
   Tokens a service creates during the work are not known to the app and stay visible.
 - The app does not enforce what the notes say. The rights of the credentials decide what an agent can do.
 - Each request is written to the app's output (the pod's log) with the account, method and address, without the query.

@@ -58,10 +58,13 @@ export interface VaultItem {
 }
 
 const LOGIN = 1
-const HIDDEN_FIELD = 1
 /** URI match kinds that name no single address: regular expression, never. */
 const UNUSABLE_MATCH = [4, 5]
 const HIDDEN = '[hidden]'
+
+/** Custom fields that can be filled in, text and hidden: the same ones are hidden in answers, as tokens end up in either. */
+const usableFields = (item: VaultItem): { name: string; value: string }[] =>
+  (item.fields ?? []).flatMap(({ name, value, type }) => name && value && (type === 0 || type === 1) ? [{ name, value }] : [])
 
 /** How long the entries are kept before the vault is asked again, and how long a failure is. */
 const FRESH_MS = 60_000
@@ -99,7 +102,7 @@ const basic = (item: VaultItem): string => Buffer.from(`${item.login?.username ?
 
 /** Replaces the entry's secrets, as they are or encoded for JSON, a URL or base64. */
 export function hideSecrets(text: string, item: VaultItem): string {
-  const secrets = [item.login?.password, item.login?.totp, ...(item.fields ?? []).filter((f) => f.type === HIDDEN_FIELD).map((f) => f.value)]
+  const secrets = [item.login?.password, item.login?.totp, ...usableFields(item).map((f) => f.value)]
     .filter((s): s is string => !!s && s.length >= 4)
   const forms = secrets.flatMap((s) => [s, JSON.stringify(s).slice(1, -1), encodeURIComponent(s), new URLSearchParams({ s }).toString().slice(2),
     Buffer.from(s).toString('base64')])
@@ -113,7 +116,7 @@ function placeholders(item: VaultItem): string[] {
   return [
     ...(item.login?.username ? ['{{username}}'] : []),
     ...(item.login?.password ? ['{{password}}', '{{basic}}'] : []),
-    ...(item.fields ?? []).filter((f) => f.name && f.value).map((f) => `{{field:${f.name}}}`)
+    ...usableFields(item).map((f) => `{{field:${f.name}}}`)
   ]
 }
 
@@ -122,7 +125,7 @@ function fill(text: string, item: VaultItem, encode: (value: string) => string):
     const value = name === 'username' ? item.login?.username
       : name === 'password' ? item.login?.password
         : name === 'basic' ? item.login?.password && basic(item)
-          : item.fields?.find((f) => f.name === name.slice('field:'.length))?.value
+          : usableFields(item).find((f) => f.name === name.slice('field:'.length))?.value
     if (!value) throw new Error(`the entry has no value for ${whole}; it has ${placeholders(item).join(', ') || 'none'}`)
     return encode(value)
   })

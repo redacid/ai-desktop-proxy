@@ -92,6 +92,11 @@ describe('requests with a secret', () => {
     const forms = ['p"w&1/x', 'p\\"w&1/x', 'p%22w%261%2Fx', Buffer.from('p"w&1/x').toString('base64'), Buffer.from('bot:p"w&1/x').toString('base64'), 'tok-123456']
     expect(hideSecrets(forms.join(' '), item())).toBe(forms.map(() => '[hidden]').join(' '))
   })
+  it('hide text fields too, and offer no other kinds', () => {
+    const entry = item({ fields: [{ name: 'key', value: 'plain-key', type: 0 }, { name: 'on', value: 'true', type: 2 }] })
+    expect(hideSecrets('plain-key true', entry)).toBe('[hidden] true')
+    expect(() => buildRequest(entry, { url: 'https://git.test/', headers: { a: '{{field:on}}' } })).toThrow(/no value for/)
+  })
   it('skip addresses that name no single site', () => {
     expect(origins(item({ login: { uris: [{ uri: 'git.test' }, { uri: 'https://.*', match: 4 }, { uri: 'https://no.test', match: 5 }, { uri: 'androidapp://x' }] } }))).toEqual(['https://git.test'])
   })
