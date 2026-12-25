@@ -32,6 +32,8 @@ const appCommand = (): string[] =>
 const autostart = new Autostart(appCommand)
 
 async function confirm(message: string, detail: string, ok: string): Promise<boolean> {
+  // An agent can cause a question while the window is in the tray; a dialog of a hidden window may not show.
+  if (win && !win.isDestroyed() && !win.isVisible()) showWindow()
   const options = { type: 'question' as const, buttons: [ok, 'Cancel'], defaultId: 0, cancelId: 1, message, detail }
   const { response } = win && !win.isDestroyed()
     ? await dialog.showMessageBox(win, options)

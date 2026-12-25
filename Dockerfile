@@ -25,9 +25,9 @@ ARG GEMINI_CLI_VERSION=latest
 # Reads the agents' vault (src/main/subscriptions/vault.ts); keep in step with BW_PACKAGE in vault-manager.ts.
 ARG BITWARDEN_CLI_VERSION=2026.11.2
 # python3: Gemini CLI's login runs in a pseudo-terminal through Python's pty; iproute2: `ss` tells which process
-# holds a port; tini: forwards signals and reaps the CLIs' children.
+# holds a port; openssh-client: ssh-keygen for keys agents add to the vault; tini: forwards signals and reaps the CLIs' children.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates python3 iproute2 tini \
+ && apt-get install -y --no-install-recommends ca-certificates python3 iproute2 openssh-client tini \
  && rm -rf /var/lib/apt/lists/* \
  && npm install --global --no-audit --no-fund \
       "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" "@google/gemini-cli@${GEMINI_CLI_VERSION}" \

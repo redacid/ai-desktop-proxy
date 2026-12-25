@@ -93,6 +93,8 @@ vault:
   # A Secret you create, with the keys client-id, client-secret, password (the account's master password) and
   # mcp-key (what agents send as the bearer key; at least 24 characters).
   existingSecret: ""
+  # Let agents add and change accounts and SSH keys. Approvals are asked in the web interface; with no tab open they are refused.
+  write: false
 
 extraEnv: []
 resources:

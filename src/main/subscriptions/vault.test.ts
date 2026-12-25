@@ -6,7 +6,10 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ApiPrefs } from '../store'
 import { ApiServer } from './server'
-import { buildRequest, bwError, hideSecrets, origins, takeVaultConfig, Vault, type BwRunner, type VaultConfig, type VaultItem } from './vault'
+import { run } from '../proxy/exec'
+import { changed, newlyOpened, newLogin, newSshKey } from './vault-edit'
+import { buildRequest, bwError, hideSecrets, takeVaultConfig, Vault, type BwRunner, type VaultConfig } from './vault'
+import { origins, type VaultItem } from './vault-item'
 import { VaultManager } from './vault-manager'
 
 const config: VaultConfig = { url: 'https://vault.test', clientId: 'user.abc', clientSecret: 'cs', password: 'master pw', key: 'adp-vault-key-0123456789' }
@@ -16,15 +19,21 @@ const item = (over: Partial<VaultItem> = {}): VaultItem => ({
   fields: [{ name: 'token', value: 'tok-123456', type: 1 }], ...over
 })
 
-interface Call { args: string[]; env: NodeJS.ProcessEnv }
+interface Call { args: string[]; env: NodeJS.ProcessEnv; input?: string }
 /** A `bw` that knows one session and the given entries. */
 function fakeBw(items: () => VaultItem[], calls: Call[] = []): BwRunner {
-  return async (args, env) => {
-    calls.push({ args, env })
+  return async (args, env, input) => {
+    calls.push({ args, env, input })
     if (args[0] === 'logout') throw new Error('You are not logged in.')
     if (args[0] === 'login' && env.BW_CLIENTSECRET !== 'cs') throw new Error('bw login: client_id or client_secret is incorrect')
     if (args[0] === 'unlock') return 'session-1\n'
     if (args[0] === 'list') return JSON.stringify(items())
+    if (args[0] === 'create' || args[0] === 'edit') {
+      const saved = { id: args[2] ?? 'new', ...JSON.parse(Buffer.from(input!, 'base64').toString()) } as VaultItem
+      const at = items().findIndex((i) => i.id === saved.id)
+      items().splice(at < 0 ? items().length : at, at < 0 ? 0 : 1, saved)
+      return JSON.stringify(saved)
+    }
     return ''
   }
 }
@@ -178,10 +187,90 @@ describe('/mcp/vault', () => {
   })
 })
 
+describe('changes by agents', () => {
+  const text = async (res: Response): Promise<string> => (await result(res)).content[0].text
+  const tool = (name: string, args: object): [string, object] => ['tools/call', { name, arguments: args }]
+
+  it('are off unless the user turns them on', async () => {
+    const items = [item()]
+    const vault = new Vault(config, dir, fakeBw(() => items))
+    const call = await start(vault)
+    expect((await result(await call('tools/list'))).tools).toHaveLength(2)
+    expect(await text(await call(...tool('add_account', { name: 'x' })))).toMatch(/unknown tool/)
+    expect(items).toHaveLength(1)
+    vault.write = true
+    expect((await result(await call('tools/list'))).tools).toHaveLength(5)
+  })
+
+  it('add an account whose generated password the agent does not see, given to bw on stdin', async () => {
+    const items: VaultItem[] = []
+    const calls: Call[] = []
+    const call = await start(new Vault({ ...config, write: true }, dir, fakeBw(() => items, calls), fetch, () => {}))
+    const add = (): Promise<Response> => call(...tool('add_account', { name: 'Shop', username: 'bot', generate_password: true, addresses: ['https://shop.test/api'], fields: { token: 'tok-abcdef' } }))
+    const answer = await text(await add())
+    expect(JSON.parse(answer)).toMatchObject({ saved: true, addresses: ['https://shop.test'], placeholders: ['{{username}}', '{{password}}', '{{basic}}', '{{field:token}}'] })
+    const pass = items[0].login!.password!
+    expect(pass.length).toBeGreaterThan(30)
+    expect(answer).not.toContain(pass)
+    expect(JSON.stringify(calls.map((c) => c.args))).not.toMatch(/tok-abcdef|Shop/)
+    expect(await text(await add())).toMatch(/name exists/)
+  })
+
+  it('open a new address for a stored secret only with the user\'s approval', async () => {
+    const items = [item()]
+    const asked: string[] = []
+    let allow = false
+    let meanwhile = (): void => {}
+    const call = await start(new Vault({ ...config, write: true }, dir, fakeBw(() => items), fetch, () => {},
+      async (_m, detail) => { asked.push(detail); meanwhile(); return allow }))
+    const update = (args: object): Promise<string> => call(...tool('update_account', { account: 'Git', ...args })).then(text)
+    await update({ notes: 'New notes' })
+    expect(asked).toEqual([])
+    expect(items[0]).toMatchObject({ notes: 'New notes', login: { password: 'p"w&1/x' } })
+    expect(await update({ addresses: ['https://git.test/login', 'https://evil.test'] })).toMatch(/did not allow https:\/\/evil\.test/)
+    expect(asked[0]).toMatch(/https:\/\/evil\.test/)
+    expect(origins(items[0])).toEqual(['https://git.test'])
+    allow = true
+    meanwhile = () => { items[0] = { ...items[0], notes: 'By the user' } }
+    expect(await update({ addresses: ['https://api.git.test'] })).toMatch(/changed meanwhile/)
+    meanwhile = () => {}
+    await update({ addresses: ['https://api.git.test'] })
+    expect(origins(items[0])).toEqual(['https://api.git.test'])
+  })
+
+  it('keep what they do not name, and check what they get', () => {
+    const before = { ...item({ login: { ...item().login, uris: [{ uri: 'https://git.test', match: 3 }] } }), folderId: 'f' } as VaultItem
+    const next = changed(before, { addresses: ['https://git.test'], fields: { token: null, key: 'v' } })
+    expect(next).toMatchObject({ folderId: 'f', login: { username: 'bot', uris: [{ uri: 'https://git.test', match: 3 }] }, fields: [{ name: 'key', value: 'v', type: 1 }] })
+    expect(newlyOpened(item({ login: {}, fields: [] }), next)).toEqual([])
+    expect(() => newLogin({ name: ' ' })).toThrow(/must not be empty/)
+    expect(() => newLogin({ name: 'a', addresses: ['git.test'] })).toThrow(/full http/)
+    expect(() => newLogin({ name: 'a', password: 'x', generate_password: true })).toThrow(/not both/)
+    expect(() => newLogin({ name: 'a', fields: { 'a}}': 'x' } })).toThrow(/fields need a name/)
+  })
+
+  it('make an SSH key and show only its public half', async (context) => {
+    if ((await run('ssh-keygen', ['-?'])).code === 127) return context.skip()
+    const items: VaultItem[] = []
+    const call = await start(new Vault({ ...config, write: true }, dir, fakeBw(() => items), fetch, () => {}))
+    const answer = await text(await call(...tool('add_ssh_key', { name: 'Deploy key' })))
+    expect(JSON.parse(answer).ssh_public_key).toMatch(/^ssh-ed25519 \S+/)
+    expect(answer).not.toMatch(/PRIVATE/)
+    const key = items[0].sshKey!
+    expect(key.keyFingerprint).toMatch(/^SHA256:/)
+    expect((await newSshKey({ name: 'Same', private_key: key.privateKey }, run)).sshKey!.keyFingerprint).toBe(key.keyFingerprint)
+    await expect(newSshKey({ name: 'Bad', private_key: 'nope' }, run)).rejects.toThrow(/not a private key/)
+    const list = await text(await call(...tool('list_accounts', {})))
+    expect(list).toMatch(/ssh-ed25519/)
+    expect(list).not.toMatch(/PRIVATE/)
+    expect(await text(await call(...tool('update_account', { account: 'Deploy key', password: 'x' })))).toMatch(/only the name and notes/)
+  })
+})
+
 describe('VaultManager', () => {
   const input = { url: 'https://vault.test/', clientId: 'user.abc', clientSecret: 'cs', password: 'master pw' }
   function manager(available = true, environment: VaultConfig | null = null): { m: VaultManager; prefs: () => ApiPrefs['vault'] } {
-    let prefs: ApiPrefs['vault'] = { enabled: false, url: '', clientId: '', secret: '', key: '' }
+    let prefs: ApiPrefs['vault'] = { enabled: false, url: '', clientId: '', secret: '', key: '', write: false }
     const m = new VaultManager({
       root: dir, environment, prefs: () => prefs, save: async (p) => { prefs = p }, confirm: async () => true, log: () => {}, onChange: () => {},
       bw: fakeBw(() => [item()]),
@@ -202,7 +291,7 @@ describe('VaultManager', () => {
     await m.setEnabled(true)
     expect(m.state().accounts).toBe(1)
     await m.remove()
-    expect(prefs()).toEqual({ enabled: false, url: '', clientId: '', secret: '', key: '' })
+    expect(prefs()).toEqual({ enabled: false, url: '', clientId: '', secret: '', key: '', write: false })
   })
 
   it('keeps the settings from before when new ones fail', async () => {

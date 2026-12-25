@@ -26,7 +26,7 @@ export interface ApiPrefs {
   /** Local speech-to-text for /v1/audio/transcriptions (subscriptions/whisper.ts). */
   transcription: ApiSettings['transcription']
   /** The agents' vault set up on the API tab; `secret` is encrypted with the system keyring (subscriptions/vault-manager.ts). */
-  vault: { enabled: boolean; url: string; clientId: string; secret: string; key: string }
+  vault: { enabled: boolean; url: string; clientId: string; secret: string; key: string; write: boolean }
 }
 
 export const DEFAULT_API_PORT = 8879
@@ -61,7 +61,7 @@ export const DEFAULT_SETTINGS: Settings = {
     jetbrains: false,
     logRequests: false,
     transcription: { enabled: false, engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voice: '', voicestudio: { url: 'http://127.0.0.1:3900', key: '' } },
-    vault: { enabled: false, url: '', clientId: '', secret: '', key: '' }
+    vault: { enabled: false, url: '', clientId: '', secret: '', key: '', write: false }
   }
 }
 

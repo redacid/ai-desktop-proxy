@@ -20,7 +20,8 @@ import { WebServer } from './web'
  * - ADP_WEB_ALLOWED_HOSTS: comma-separated Host names the web interface accepts besides 127.0.0.1/localhost
  * - ADP_API_HOST: where the local API listens (default 127.0.0.1; 0.0.0.0 in a pod)
  * - ADP_API_ALLOWED_HOSTS: comma-separated Host names the API accepts besides 127.0.0.1/localhost
- * - ADP_VAULT_URL, _CLIENT_ID, _CLIENT_SECRET, _PASSWORD, _KEY: the agents' vault (subscriptions/vault.ts), all or none
+ * - ADP_VAULT_URL, _CLIENT_ID, _CLIENT_SECRET, _PASSWORD, _KEY: the agents' vault (subscriptions/vault.ts), all or none;
+ *   ADP_VAULT_WRITE=true lets agents add and change its entries
  * - ADP_API_PUBLIC_URL: the API's address as callers see it, shown on the API tab
  */
 

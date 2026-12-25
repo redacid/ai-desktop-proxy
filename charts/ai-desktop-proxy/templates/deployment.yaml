@@ -70,6 +70,8 @@ spec:
             {{- $secret := required "vault.existingSecret is required when vault.enabled is true" .Values.vault.existingSecret }}
             - name: ADP_VAULT_URL
               value: {{ required "vault.url is required when vault.enabled is true" .Values.vault.url | quote }}
+            - name: ADP_VAULT_WRITE
+              value: {{ .Values.vault.write | quote }}
             {{- range $name, $key := dict "CLIENT_ID" "client-id" "CLIENT_SECRET" "client-secret" "PASSWORD" "password" "KEY" "mcp-key" }}
             - name: ADP_VAULT_{{ $name }}
               valueFrom:

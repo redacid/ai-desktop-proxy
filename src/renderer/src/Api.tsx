@@ -231,6 +231,18 @@ function VaultCard({ vault, apiOn, locked, act }: { vault: VaultState; apiOn: bo
           {editing && <button onClick={() => setEditing(false)}>Cancel</button>}
         </fieldset>
       )}
+      {vault.saved && (
+        <label className="check">
+          <input type="checkbox" checked={vault.write} disabled={locked || vault.managed} onChange={(e) => void act({ action: 'vault-write', on: e.target.checked })} />
+          <span> Agents may add and change accounts and SSH keys</span>
+        </label>
+      )}
+      {vault.saved && vault.write && (
+        <p className="detail small">
+          They cannot delete entries. A new address for an account that already has a secret waits for your approval here.
+          Restart agent sessions after changing this.
+        </p>
+      )}
       {vault.enabled && vault.agents && AGENTS.map(([agent, name]) => {
         const state = vault.agents![agent]
         return (

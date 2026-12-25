@@ -84,6 +84,12 @@ Expose the address only over TLS: whoever has the key can use every account in t
 | `list_accounts` | The accounts with their addresses, usernames, notes and placeholders |
 | `http_request` | Sends an HTTP request with placeholders filled in and returns the answer |
 
+| `add_account` | Saves a new account; the app can generate the password |
+| `update_account` | Changes the name, username, password, addresses, notes or custom fields |
+| `add_ssh_key` | Makes an Ed25519 key pair, saves it and returns the public key; or saves an existing key |
+
+The last three are there only when you let agents change the vault, see below.
+
 Placeholders go in a header or the body: `{{username}}`, `{{password}}`, `{{basic}}` (username and password for a
 `Basic` header) and `{{field:name}}` for a custom field. For example:
 
@@ -93,12 +99,25 @@ Placeholders go in a header or the body: `{{username}}`, `{{password}}`, `{{basi
 
 Changes on the server show up within a minute; **Read again** on the card takes them at once.
 
+## Letting agents change the vault
+
+Turn on **Agents may add and change accounts and SSH keys** on the card (`vault.write: true` in the chart, or
+`ADP_VAULT_WRITE=true`), and restart the agents' sessions. It is off by default. The agents' account needs write access
+to entries shared through an organization; new entries go into the account's own vault.
+
+- Generated passwords and private keys are not shown to the agent. A password, token or key the agent already has
+  passes through the conversation when it saves it.
+- **A new address** for an account that already has a secret waits for your approval in the app, because it lets the
+  secret be sent there. In the server build the question appears in the web interface; with no tab open it is refused.
+- Agents cannot delete entries, but they can replace a password or the notes. Agents follow the notes of an entry, so
+  look over notes an agent wrote.
+
 ## Limits
 
-- Only HTTP requests: SSH, databases and login forms in a browser are not supported yet.
+- Only HTTP requests: agents can store SSH keys but not connect with them yet; databases and login forms in a browser are not supported yet.
 - Redirects are returned to the agent, not followed. Cookies are not shown.
 - The password and the text and hidden custom fields (four characters or longer) are replaced with `[hidden]` in answers, also when encoded for a URL, JSON or base64.
   Tokens a service creates during the work are not known to the app and stay visible.
 - The app does not enforce what the notes say. The rights of the credentials decide what an agent can do.
-- Each request is written to the app's output (the pod's log) with the account, method and address, without the query.
+- Each request and change is written to the app's output (the pod's log) with the account, and for requests the method and address without the query.
 - An answer longer than 100,000 characters is cut.

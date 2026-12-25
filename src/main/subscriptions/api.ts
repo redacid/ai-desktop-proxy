@@ -201,7 +201,7 @@ export class SubscriptionApi extends EventEmitter {
   }
 
   private async vaultState(base: string, vault: ApiPrefs['vault']): Promise<VaultState> {
-    const state = this.deps.vault?.state() ?? { managed: false, enabled: false, url: vault.url, clientId: vault.clientId, saved: false, key: '', accounts: null, error: null }
+    const state = this.deps.vault?.state() ?? { managed: false, enabled: false, url: vault.url, clientId: vault.clientId, saved: false, key: '', write: false, accounts: null, error: null }
     const mcpUrl = `${base}/mcp/vault`
     return { ...state, mcpUrl, agents: (await this.deps.vault?.agents?.state(mcpUrl, state.key)) ?? null }
   }
