@@ -76,12 +76,23 @@ const MAX_TEXT = 100_000
 
 export type BwRunner = (args: string[], env: NodeJS.ProcessEnv) => Promise<string>
 
+/**
+ * What went wrong, from bw's stderr: its last line, or for a crash the exception instead of the stack and Node's
+ * version under it. Vaultwarden before 1.37.4 lacks an endpoint that bw 2026.9 and newer calls on unlock, and bw crashes.
+ */
+export function bwError(stderr: string): string {
+  const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean)
+  if (!lines.at(-1)?.startsWith('Node.js v')) return lines.at(-1) ?? 'failed'
+  const reason = lines.filter((l) => /^(Uncaught )?[\w.$]*(Error|Exception)\b/.test(l)).at(-1) ?? 'unknown error'
+  return `the Bitwarden CLI crashed (${reason.slice(0, 300)}). A Vaultwarden server must be 1.37.4 or newer: update it if it is older`
+}
+
 /** Runs `bw`; secrets go to it only through the environment, never as arguments. */
 export const bwRunner = (program: string): BwRunner => (args, env) => new Promise((resolve, reject) => {
   const child = execFile(program, ['--nointeraction', ...args], { env, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
     if (!err) return resolve(stdout)
     if (err.code === 'ENOENT') return reject(new Error('the Bitwarden CLI (bw) is not installed'))
-    reject(new Error(`bw ${args[0]}: ${stderr.trim().split('\n').at(-1) || 'failed'}`))
+    reject(new Error(`bw ${args[0]}: ${bwError(stderr)}`))
   })
   child.stdin?.end()
 })

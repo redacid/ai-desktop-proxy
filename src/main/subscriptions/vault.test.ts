@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ApiPrefs } from '../store'
 import { ApiServer } from './server'
-import { buildRequest, hideSecrets, origins, takeVaultConfig, Vault, type BwRunner, type VaultConfig, type VaultItem } from './vault'
+import { buildRequest, bwError, hideSecrets, origins, takeVaultConfig, Vault, type BwRunner, type VaultConfig, type VaultItem } from './vault'
 import { VaultManager } from './vault-manager'
 
 const config: VaultConfig = { url: 'https://vault.test', clientId: 'user.abc', clientSecret: 'cs', password: 'master pw', key: 'adp-vault-key-0123456789' }
@@ -62,6 +62,15 @@ describe('takeVaultConfig', () => {
     expect(takeVaultConfig({})).toBeNull()
     expect(() => takeVaultConfig({ ADP_VAULT_URL: 'https://v.test' })).toThrow(/ADP_VAULT_PASSWORD/)
     expect(() => takeVaultConfig({ ...full, ADP_VAULT_KEY: 'short' })).toThrow(/24 characters/)
+  })
+})
+
+describe('bwError', () => {
+  it('names the exception of a crash, not the Node version under it', () => {
+    const crash = '/x/bw.js:2\nthrow e;\n^\n\nKeyIdBackfillError: 404 Not Found\n    at a (/x/bw.js:2:1)\n\nNode.js v22.21.1\n'
+    expect(bwError(crash)).toMatch(/crashed \(KeyIdBackfillError: 404 Not Found\).*1\.37\.4/)
+    expect(bwError('Warning: x\nInvalid master password.\n')).toBe('Invalid master password.')
+    expect(bwError('')).toBe('failed')
   })
 })
 

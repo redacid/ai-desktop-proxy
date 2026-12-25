@@ -9,6 +9,8 @@ to use the vault when it connects, so there is nothing to explain in each sessio
 
 ## Prepare the account
 
+A Vaultwarden server must be version 1.37.4 or newer: with older ones the Bitwarden CLI fails to unlock the vault.
+
 1. Make a **new account** on the server, only for agents. Never use your own: everything in the account is available
    to every agent that has the vault's key.
 2. Add a login for each service, with credentials made for agents and as few rights as possible: a token for one
