@@ -268,6 +268,7 @@ describe('changes by agents', () => {
     expect(list).toMatch(/ssh-ed25519/)
     expect(list).not.toMatch(/PRIVATE/)
     expect(await text(await call(...tool('update_account', { account: 'Deploy key', password: 'x' })))).toMatch(/only the name and notes/)
+    expect(await text(await call(...tool('update_account', { account: 'Deploy key', name: 'Other' })))).toMatch(/did not allow .*Other/)
   })
 })
 

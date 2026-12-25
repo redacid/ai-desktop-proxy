@@ -101,7 +101,7 @@ export function changed(item: VaultItem, args: EditArgs): VaultItem {
  * are how the user recognizes the entry, so changing or removing them first must not go unseen either.
  */
 export function needsApproval(before: VaultItem, after: VaultItem): string[] {
-  const secret = [before.login?.password, before.login?.totp, ...(before.fields ?? []).map((f) => f.value)].some(Boolean)
+  const secret = before.type === SSH_KEY || [before.login?.password, before.login?.totp, ...(before.fields ?? []).map((f) => f.value)].some(Boolean)
   if (!secret) return []
   const [was, will] = [origins(before), origins(after)]
   return [
