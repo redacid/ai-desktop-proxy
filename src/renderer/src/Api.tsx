@@ -251,6 +251,9 @@ function VaultCard({ vault, apiOn, locked, act }: { vault: VaultState; apiOn: bo
           Restart agent sessions after changing this.
         </p>
       )}
+      {vault.enabled && vault.managed && vault.agents && (
+        <p className="detail small">The agents in this container; for agents elsewhere copy the settings below.</p>
+      )}
       {vault.enabled && vault.agents && AGENTS.map(([agent, name]) => {
         const state = vault.agents![agent]
         return (

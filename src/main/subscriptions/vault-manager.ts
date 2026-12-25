@@ -29,7 +29,7 @@ export interface VaultManagerDeps {
   /** Install output. */
   log: (line: string) => void
   onChange: () => void
-  /** Desktop only: the vault's entries in the agents' configs. */
+  /** The vault's entries in the agents' configs. */
   agents?: VaultAgents
   /** Tests replace the `bw` runner and thereby skip looking for it. */
   bw?: BwRunner

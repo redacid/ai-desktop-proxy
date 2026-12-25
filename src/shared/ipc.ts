@@ -399,7 +399,7 @@ export interface VaultState {
   /** Entries found at the last reading; null before one or after a failure. */
   accounts: number | null
   error: string | null
-  /** Whether the agents on this computer have the vault's MCP server; null in the server build. */
+  /** Whether the agents beside the app (on this computer, or in the container) have the vault's MCP server. */
   agents: Record<VaultAgent, VaultAgentState> | null
 }
 

@@ -36,7 +36,7 @@ import { normalizeUrl, validateSettings } from './settings'
 import { apiClients, clientsStatus, compressorStatus, proxyStatus, StatusMonitor } from './status'
 import { AppStore, type Settings } from './store'
 import type { VaultConfig } from './subscriptions/vault'
-import { VaultAgents } from './subscriptions/vault-agents'
+import { localVaultUrl, VaultAgents } from './subscriptions/vault-agents'
 import { VaultManager, type SecretBox } from './subscriptions/vault-manager'
 import { SubscriptionApi, validateApiSettings, type ApiExposure } from './subscriptions/api'
 import { ACP_PACKAGES, JetbrainsAgents } from './subscriptions/jetbrains'
@@ -135,7 +135,7 @@ export class Core extends EventEmitter {
       root: opts.userData,
       environment: opts.vault ?? null,
       secrets: opts.secrets,
-      agents: opts.exposure ? undefined : new VaultAgents({
+      agents: new VaultAgents({
         root: opts.userData, run: defaultRun, find: (name) => which(name, [join(opts.home, '.local/bin')]),
         claudeConfig: join(process.env.CLAUDE_CONFIG_DIR || opts.home, '.claude.json'),
         codexHome: process.env.CODEX_HOME || join(opts.home, '.codex')
@@ -578,7 +578,7 @@ export class Core extends EventEmitter {
       else if (a.action === 'vault-connect') {
         const { vault } = await subscriptionApi.state()
         if (!vault.key) throw new Error('set the vault up first')
-        await this.vault.agents?.connect(a.agent, vault.mcpUrl, vault.key)
+        await this.vault.agents?.connect(a.agent, localVaultUrl(this.store.settings.api.port), vault.key)
       } else if (a.action === 'vault-disconnect') await this.vault.agents?.disconnect(a.agent)
     } catch (err) {
       error = (err as Error).message

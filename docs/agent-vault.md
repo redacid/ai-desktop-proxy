@@ -77,6 +77,25 @@ that reaches the address. After changing the Secret, restart the pod.
 Expose the address only over TLS: whoever has the key can use every account in the vault. Without Helm, set
 `ADP_VAULT_URL`, `ADP_VAULT_CLIENT_ID`, `ADP_VAULT_CLIENT_SECRET`, `ADP_VAULT_PASSWORD` and `ADP_VAULT_KEY`.
 
+### Agents in the pod
+
+The image contains Claude Code and Codex. **Add to Claude Code** and **Add to Codex** on the card add the vault to them,
+as on the desktop: once, kept in the volume. They connect inside the pod, so no ingress is needed. After changing
+`mcp-key`, press **Update**. Both use the logins made on the API tab:
+
+```bash
+kubectl -n ai exec -it deploy/adp-ai-desktop-proxy -- sh -c 'cd /data && claude'
+kubectl -n ai exec -it deploy/adp-ai-desktop-proxy -- sh -c 'cd /data && codex'
+```
+
+- Requests to the API (`/v1/...`) do not get the vault, also after you press the buttons: the API runs the same programs
+  without the MCP servers in their configs.
+- An agent that runs commands in the pod runs them as the app, and can read the vault's login from the app's
+  environment. To keep the login out of its reach, run the agent in a pod of its own.
+- The app cannot reach the configs of agents in other pods or on other computers. For them use **Copy command for Claude Code**
+  and **Copy config for Codex**; inside the cluster replace the address with the Service's, for example
+  `http://adp-ai-desktop-proxy-api.ai.svc:8879/mcp/vault`.
+
 ## What agents can do
 
 | Tool | What |

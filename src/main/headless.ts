@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { IPC, type AppUpdateState } from '@shared/ipc'
@@ -52,6 +52,9 @@ function vaultConfig(): VaultConfig | null {
     process.exit(2)
   }
 }
+
+// Codex refuses to start when its folder does not exist, and the vault is added to agents in theirs.
+for (const dir of [env.CLAUDE_CONFIG_DIR, env.CODEX_HOME]) if (dir) mkdirSync(dir, { recursive: true, mode: 0o700 })
 
 const supervisor = new Supervisor(unitDir, run, (unit, line) => console.log(`[${unit.replace(/\.service$/, '')}] ${line}`))
 let web: WebServer | null = null
