@@ -301,6 +301,8 @@ export interface ApiSettings {
   jetbrains: boolean
   /** Keep the latest requests in memory and show them on the API tab (requestlog.ts). */
   logRequests: boolean
+  /** The agents that answer API requests get the MCP servers connected on the Tools tab. */
+  mcpTools: boolean
   /**
    * Speech-to-text (POST /v1/audio/transcriptions) and text-to-speech (POST /v1/audio/speech), answered by the
    * local engine (Whisper for speech-to-text, whisper.ts; Piper for text-to-speech, piper.ts) or forwarded to VoiceStudioRed's OpenAI-compatible API.

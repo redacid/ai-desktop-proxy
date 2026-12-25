@@ -165,6 +165,20 @@ describe('caller functions', () => {
     expect(JSON.parse((await ask('codex', { program: codex, env: {PATH: process.env.PATH}, model: '', messages, vault: access })).text)).toEqual({ args: false, env: 'secret-key', file: '' })
     expect(JSON.parse((await ask('codex', { program: codex, env: {PATH: process.env.PATH}, model: '', messages })).text).env).toBe('')
   })
+  it('starts the Tools tab\'s servers beside the caller\'s functions, past our proxy', async () => {
+    const servers = [{ name: 'context7', command: '/bin/npx', args: ['-y', 'x@1.0.0'] }]
+    const claude = command('claude', '', '', 'x', null, 'http://127.0.0.1:8879/mcp/t', [], undefined, null, null, servers).args
+    expect(JSON.parse(claude[claude.indexOf('--mcp-config') + 1]).mcpServers).toEqual({
+      client: { type: 'http', url: 'http://127.0.0.1:8879/mcp/t' }, context7: { type: 'stdio', command: '/bin/npx', args: ['-y', 'x@1.0.0'] } })
+    expect(claude[claude.indexOf('--allowedTools') + 1]).toBe('mcp__client,mcp__context7')
+    expect(command('codex', '', '', 'x', null, null, [], undefined, null, null, servers).args)
+      .toContain('mcp_servers={context7={command="/bin/npx",args=["-y","x@1.0.0"],startup_timeout_sec=120,default_tools_approval_mode="approve"}}')
+
+    const program = await fakeTool(`const a = process.argv; console.log(JSON.stringify({ type: 'result', result: a[a.indexOf('--mcp-config') + 1] }))`)
+    const proxy = { proxyUrl: 'http://127.0.0.1:8877', caFile: '/ca.pem', noProxyHosts: [], openaiBaseUrl: 'http://127.0.0.1:8878/v1', codexPort: 8878 }
+    const { text } = await ask('claude', { program, env: { PATH: process.env.PATH }, proxy, model: '', messages: [{ role: 'user', content: 'hi' }], servers })
+    expect(JSON.parse(text).mcpServers.context7.env).toEqual({ HTTPS_PROXY: '', https_proxy: '' })
+  })
   it('writes earlier calls and results into the transcript', () => {
     const { prompt } = transcript([
       { role: 'user', content: 'Weather?' },

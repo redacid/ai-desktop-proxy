@@ -67,7 +67,8 @@ const core = new Core({
   resource: (...parts) => join(env.ADP_RESOURCES || join(root, 'resources'), ...parts),
   adapters: [],
   apiClients: true,
-  tools: false,
+  // The MCP servers that need no project folder, for the container's Claude Code and Codex and for API requests.
+  tools: ['markitdown', 'context7'],
   runner: supervisor.runner,
   vault: vaultConfig(),
   exposure: {
@@ -98,6 +99,7 @@ async function main(): Promise<void> {
   web = new WebServer({ rendererDir: join(root, 'out', 'renderer'), handlers, password: password(), allowedHosts: list(env.ADP_WEB_ALLOWED_HOSTS) })
   const server = web
   core.on('status', (s) => server.broadcast(IPC.statusChanged, s))
+  core.on('tools', (items) => server.broadcast(IPC.toolsChanged, items))
   core.on('api', (s) => server.broadcast(IPC.apiChanged, s))
   core.on('log', (line) => server.broadcast(IPC.installLog, line))
 

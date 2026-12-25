@@ -281,9 +281,7 @@ function Stats({ stats }: { stats: CompressorStats }): React.JSX.Element {
 }
 
 type Tab = 'overview' | 'savings' | 'tools' | 'api' | 'requests' | 'settings'
-// The server build has no clients in its container, so no client tools either.
 const TABS: [Tab, string][] = ([['overview', 'Overview'], ['savings', 'Savings'], ['tools', 'Tools'], ['api', 'API'], ['requests', 'Requests'], ['settings', 'Settings']] as [Tab, string][])
-  .filter(([id]) => id !== 'tools' || window.api.platform === 'desktop')
 
 const SUMMARY: Record<AppStatus['overall'], string> = {
   ok: 'Everything is running. Routed clients go through the local compressor.',

@@ -170,7 +170,9 @@ docker run -d --name ai-desktop-proxy -p 127.0.0.1:8080:8080 -p 127.0.0.1:8879:8
 ## Limits
 
 - One pod only: the volume is written by one app at a time.
-- The Tools tab, routing the client configs of Claude Code and Codex, start at login and app updates are desktop features and are
+- The Tools tab offers MarkItDown and Context7, for the Claude Code and Codex in the container and, with **MCP servers for API requests**
+  on the API tab, [for API requests](tools.md#mcp-servers-for-api-requests). Their downloads take about 0.6 GB of the volume. The other tools need a desktop or a project folder.
+- Routing the client configs of Claude Code and Codex, start at login and app updates are desktop features and are
   not in the container.
 - The CLI route cannot relay Auto mode checks. Use the native Claude route with eligible credentials; see
   [Claude Code in auto mode](api.md#claude-code-in-auto-mode).

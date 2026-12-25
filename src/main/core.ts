@@ -65,8 +65,8 @@ export interface CoreOptions {
   /** A file shipped under resources/. */
   resource: (...parts: string[]) => string
   adapters: ClientAdapter[]
-  /** Optional tool integrations (RTK, plugins, …); off in a container, where no client runs. */
-  tools: boolean
+  /** Optional tool integrations (RTK, plugins, …); a list names the only ones offered. */
+  tools: boolean | ToolId[]
   /** The agents' vault from the container's environment; the API tab then only shows it. */
   vault?: VaultConfig | null
   /** Encrypts the agents' vault secrets with the system keyring (desktop). */
@@ -117,7 +117,8 @@ export class Core extends EventEmitter {
       userUnitFile(LEGACY_HEADROOM_UNIT))
     this.tools = opts.tools
       ? new ToolManager({
-        root: opts.userData, home: opts.home, configHome: process.env.XDG_CONFIG_HOME || undefined, codexHome: process.env.CODEX_HOME || undefined,
+        root: opts.userData, home: opts.home, ids: opts.tools === true ? undefined : opts.tools,
+        claudeConfig: join(process.env.CLAUDE_CONFIG_DIR || opts.home, '.claude.json'), configHome: process.env.XDG_CONFIG_HOME || undefined, codexHome: process.env.CODEX_HOME || undefined,
         headroomInfo: () => this.headroomService.info(), setupHeadroom: () => this.headroomService.setup(),
         headroomUrl: () => store.settings.headroomUrl
       })
@@ -147,6 +148,7 @@ export class Core extends EventEmitter {
       onChange: () => this.subscriptionApi.emit('change')
     })
     this.subscriptionApi = new SubscriptionApi({
+      mcpServers: async (id) => id === 'gemini' ? [] : await this.tools?.apiServers(id) ?? [],
       vault: this.vault,
       prefs: () => store.settings.api,
       save: (api) => store.update({ api }),
