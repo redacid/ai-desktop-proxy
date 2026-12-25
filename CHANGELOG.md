@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.27 — 2026-12-25
+
+Changes since 0.2.26.
+
+- Add an agents' vault over MCP (#28) (5921afd)
+
 ## 0.2.26 — 2026-12-19
 
 Changes since 0.2.25.
