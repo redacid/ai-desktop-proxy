@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.28 — 2026-12-25
+
+Changes since 0.2.27.
+
+- Add the vault to the container's Claude Code and Codex (#29) (f71b3e5)
+
 ## 0.2.27 — 2026-12-25
 
 Changes since 0.2.26.
