@@ -6,6 +6,7 @@ import { Core } from './core'
 import { run } from './proxy/exec'
 import { Supervisor } from './proxy/supervisor'
 import { SUBSCRIPTION_IDS } from './subscriptions/cli'
+import { takeVaultConfig, type VaultConfig } from './subscriptions/vault'
 import { WebServer } from './web'
 
 /**
@@ -19,6 +20,8 @@ import { WebServer } from './web'
  * - ADP_WEB_ALLOWED_HOSTS: comma-separated Host names the web interface accepts besides 127.0.0.1/localhost
  * - ADP_API_HOST: where the local API listens (default 127.0.0.1; 0.0.0.0 in a pod)
  * - ADP_API_ALLOWED_HOSTS: comma-separated Host names the API accepts besides 127.0.0.1/localhost
+ * - ADP_VAULT_URL, _CLIENT_ID, _CLIENT_SECRET, _PASSWORD, _KEY: the agents' vault (subscriptions/vault.ts), all or none;
+ *   ADP_VAULT_WRITE=true lets agents add and change its entries, ADP_VAULT_AUTO_APPROVE=true also without approval
  * - ADP_API_PUBLIC_URL: the API's address as callers see it, shown on the API tab
  */
 
@@ -41,6 +44,15 @@ function password(): string | null {
   return value
 }
 
+function vaultConfig(): VaultConfig | null {
+  try {
+    return takeVaultConfig(env)
+  } catch (err) {
+    console.error((err as Error).message)
+    process.exit(2)
+  }
+}
+
 const supervisor = new Supervisor(unitDir, run, (unit, line) => console.log(`[${unit.replace(/\.service$/, '')}] ${line}`))
 let web: WebServer | null = null
 
@@ -53,6 +65,7 @@ const core = new Core({
   apiClients: true,
   tools: false,
   runner: supervisor.runner,
+  vault: vaultConfig(),
   exposure: {
     host: env.ADP_API_HOST || '127.0.0.1',
     allowedHosts: list(env.ADP_API_ALLOWED_HOSTS),

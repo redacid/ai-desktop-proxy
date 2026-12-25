@@ -4,7 +4,7 @@ import { autoUpdater } from 'electron-updater'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, shell } from 'electron'
 import { IPC, type AppStatus, type ApiState, type ToolInfo } from '@shared/ipc'
 import { Autostart } from './autostart'
 import { ClaudeCodeAdapter } from './clients/claude-code'
@@ -12,6 +12,7 @@ import { CodexAdapter } from './clients/codex'
 import { Core } from './core'
 import { resourcePath } from './paths'
 import { LEGACY_AUTOSTART, LEGACY_SLUG, migrateUserData } from './rename'
+import type { SecretBox } from './subscriptions/vault-manager'
 import { AppTray } from './tray'
 import { createMainWindow } from './window'
 
@@ -31,11 +32,20 @@ const appCommand = (): string[] =>
 const autostart = new Autostart(appCommand)
 
 async function confirm(message: string, detail: string, ok: string): Promise<boolean> {
+  // An agent can cause a question while the window is in the tray; a dialog of a hidden window may not show.
+  if (win && !win.isDestroyed() && !win.isVisible()) showWindow()
   const options = { type: 'question' as const, buttons: [ok, 'Cancel'], defaultId: 0, cancelId: 1, message, detail }
   const { response } = win && !win.isDestroyed()
     ? await dialog.showMessageBox(win, options)
     : await dialog.showMessageBox(options)
   return response === 0
+}
+
+/** The system keyring; without one Electron would "encrypt" with a password anybody can look up. */
+const secrets: SecretBox = {
+  available: async () => (await safeStorage.isAsyncEncryptionAvailable()) && !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend()),
+  encrypt: async (text) => (await safeStorage.encryptStringAsync(text)).toString('base64'),
+  decrypt: async (data) => (await safeStorage.decryptStringAsync(Buffer.from(data, 'base64'))).result
 }
 
 const core = new Core({
@@ -45,7 +55,8 @@ const core = new Core({
   resource: resourcePath,
   adapters: [new ClaudeCodeAdapter(), new CodexAdapter()],
   tools: true,
-  autostart
+  autostart,
+  secrets
 }, {
   confirm,
   openExternal: (url) => void shell.openExternal(url),

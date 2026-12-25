@@ -35,7 +35,7 @@
 
 [![Адреса локального API, ключ і картки трьох підписок](images/api.png)](images/api.png)
 
-Увімкніть **Local API**, оберіть профіль у **Login** і перевірте стан входу. Скопіюйте **Base URL** та **API key** у клієнт. **New key** скасовує старий ключ. **Docs** відкриває Swagger UI. Для IDE ввімкніть **JetBrains agents**. **Audio** відповідає на розпізнавання й синтез мовлення локальним Whisper або через VoiceStudioRed.
+Увімкніть **Local API**, оберіть профіль у **Login** і перевірте стан входу. Скопіюйте **Base URL** та **API key** у клієнт. **New key** скасовує старий ключ. **Docs** відкриває Swagger UI. Для IDE ввімкніть **JetBrains agents**. **Audio** відповідає на розпізнавання й синтез мовлення локальним Whisper або через VoiceStudioRed. **Agents' vault** дає агентам облікові записи без показу паролів. **Agents may add and change accounts and SSH keys** дозволяє їм змінювати сховище, а **…without asking for approval** — ще й без вашого підтвердження нових назв та адрес; початково обидва вимкнені. Докладніше: [Сховище для агентів](agent-vault.uk.md).
 
 **Model settings** задає параметри для запитів через CLI. Прямі запити Claude оминають ці параметри та headroom. [Приклади й налаштування API](api.uk.md).
 

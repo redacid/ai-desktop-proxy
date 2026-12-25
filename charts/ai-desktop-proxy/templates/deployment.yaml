@@ -66,6 +66,22 @@ spec:
             - name: ADP_WEB_AUTH
               value: none
             {{- end }}
+            {{- if .Values.vault.enabled }}
+            {{- $secret := required "vault.existingSecret is required when vault.enabled is true" .Values.vault.existingSecret }}
+            - name: ADP_VAULT_URL
+              value: {{ required "vault.url is required when vault.enabled is true" .Values.vault.url | quote }}
+            - name: ADP_VAULT_WRITE
+              value: {{ .Values.vault.write | quote }}
+            - name: ADP_VAULT_AUTO_APPROVE
+              value: {{ .Values.vault.autoApprove | quote }}
+            {{- range $name, $key := dict "CLIENT_ID" "client-id" "CLIENT_SECRET" "client-secret" "PASSWORD" "password" "KEY" "mcp-key" }}
+            - name: ADP_VAULT_{{ $name }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ $key }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

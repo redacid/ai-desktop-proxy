@@ -295,6 +295,38 @@ export function openApiSpec(baseUrl: string, version: string, models: string[]):
             502: error
           }
         }
+      },
+      '/mcp/vault': {
+        servers: [{ url: baseUrl.replace(/\/v1$/, '') }],
+        post: {
+          operationId: 'agentsVault',
+          tags: ['Agents'],
+          summary: "MCP server of the agents' vault",
+          description: 'For MCP clients (streamable HTTP, JSON responses), with the key from the Agents\' vault card, not the API key. Its tools: '
+            + '`list_accounts` lists the accounts without secrets; `http_request` sends a request to an address saved in an account, with '
+            + 'placeholders such as `{{password}}` filled in and hidden in the answer. `add_account`, `add_account_template`, `update_account` and `add_ssh_key` are there when the user lets agents change the vault. 404 while the vault is off.',
+          requestBody: {
+            required: true,
+            content: { 'application/json': {
+              schema: {
+                type: 'object',
+                required: ['jsonrpc', 'method'],
+                properties: {
+                  jsonrpc: { const: '2.0' }, id: { type: ['string', 'integer'] },
+                  method: { type: 'string', enum: ['initialize', 'notifications/initialized', 'ping', 'tools/list', 'tools/call'] }, params: { type: 'object' }
+                }
+              },
+              example: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_accounts', arguments: {} } }
+            } }
+          },
+          responses: {
+            200: { description: 'The JSON-RPC answer; a failed tool call has `result.isError`', content: { 'application/json': { schema: { type: 'object' } } } },
+            202: { description: 'A notification was accepted' },
+            400: { description: 'Not a JSON-RPC message, or larger than 1 MB' },
+            401: { ...error, description: 'Wrong vault key' },
+            404: { ...error, description: 'The vault is off' }
+          }
+        }
       }
     },
     components: {

@@ -11,6 +11,7 @@ import { clip, noteRoute, RequestLog } from './requestlog'
 import { readResponses, responsesWriter } from './responses'
 import { FUNCTION_NAME, readImage, sendJson, startStream, type Part, type Writer } from './wire'
 import { SPEECH_FORMATS, SPEECH_TYPES, type SpeakOptions, type SpeechFormat } from './piper'
+import type { Vault } from './vault'
 import { formatTranscript, RESPONSE_FORMATS, type ResponseFormat, type TranscribeOptions, type Transcript, type WhisperConfig } from './whisper'
 
 export { readImage }
@@ -53,6 +54,8 @@ export interface ServerDeps {
   transcription?: () => AudioRoute | null
   transcribe?: (config: WhisperConfig, audio: Buffer, filename: string, opts: TranscribeOptions) => Promise<Transcript>
   speak?: (voice: string, text: string, opts: SpeakOptions) => Promise<Buffer>
+  /** The agents' vault, or null while it is off. */
+  vault?: () => Pick<Vault, 'key' | 'mcp'> | null
 }
 
 /** Speech requests go to the local Whisper or to VoiceStudioRed's OpenAI-compatible API. */
@@ -341,6 +344,13 @@ export class ApiServer extends EventEmitter {
       const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'
       const base = viaExtraName(req.headers.host, extra) ? `${proto}://${req.headers.host}/v1` : `http://127.0.0.1:${this.port}/v1`
       return sendJson(res, 200, openApiSpec(base, this.deps.version ?? '0.0.0', models.map((m) => m.id)))
+    }
+    // The agents' vault has a key of its own: the API key does not open it, nor its key the API.
+    if (path === '/mcp/vault') {
+      const vault = this.deps.vault?.()
+      if (!vault) return apiError(res, 404, "The agents' vault is off", 'invalid_request_error', 'not_found')
+      if (!keyMatches(req, vault.key, false)) return apiError(res, 401, 'Missing or wrong vault key', 'authentication_error', 'invalid_api_key')
+      return vault.mcp(req, res)
     }
     // The bridge's MCP endpoint for one tool process; its unguessable path is the key.
     if (path.startsWith('/mcp/')) return this.bridge.mcp(path.slice(5), req, res)

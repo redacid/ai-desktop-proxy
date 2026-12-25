@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { EFFORTS, VERBOSITY, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionId, type SubscriptionInfo } from '@shared/ipc'
+import { EFFORTS, VERBOSITY, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionId, type SubscriptionInfo, type VaultState } from '@shared/ipc'
 import type { ProxyEnv } from '../proxy-env'
 import type { ApiPrefs } from '../store'
 import { ask, MODEL_NAME, SUBSCRIPTION_IDS } from './cli'
@@ -8,6 +8,7 @@ import type { Subscriptions } from './logins'
 import { noteRoute } from './requestlog'
 import { ApiServer, newKey } from './server'
 import { PIPER_VOICE, type Piper } from './piper'
+import type { VaultManager } from './vault-manager'
 import { Whisper, WHISPER_DEVICES, WHISPER_MODELS } from './whisper'
 
 /** How long a subscription check (versions, logins, Codex's models) stays fresh. */
@@ -81,6 +82,8 @@ export interface SubscriptionApiDeps {
   piper?: Piper
   /** CPUs and NVIDIA GPU for the Audio transcription card. */
   hardware?: () => Promise<{ cpus: number; gpu: string | null }>
+  /** The agents' vault behind /mcp/vault. */
+  vault?: VaultManager
 }
 
 export interface ApiExposure {
@@ -123,6 +126,7 @@ export class SubscriptionApi extends EventEmitter {
         noteRoute(`piper/${voice}`, 'local')
         return this.deps.piper!.speak(voice, text, opts)
       },
+      vault: () => this.deps.vault?.current ?? null,
       models: async () => (await this.subscriptionInfos()).flatMap((s) =>
         s.program && s.loggedIn !== false ? [{ id: s.id, owner: s.id }, ...s.models.map((m) => ({ id: m.id, owner: s.id }))] : []),
       answer: async (id, model, messages, onDelta, signal, mcpUrl) => {
@@ -177,7 +181,7 @@ export class SubscriptionApi extends EventEmitter {
   }
 
   async state(force = false): Promise<ApiState> {
-    const { key, ...prefs } = this.deps.prefs()
+    const { key, vault, ...prefs } = this.deps.prefs()
     const base = this.deps.exposure?.publicUrl?.replace(/\/+$/, '') || `http://127.0.0.1:${prefs.port}`
     return {
       ...prefs,
@@ -191,8 +195,15 @@ export class SubscriptionApi extends EventEmitter {
       lastError: this.server.lastError,
       subscriptions: await this.subscriptionInfos(force),
       jetbrainsError: this.jetbrainsError,
-      hardware: (await this.deps.hardware?.()) ?? { cpus: 0, gpu: null }
+      hardware: (await this.deps.hardware?.()) ?? { cpus: 0, gpu: null },
+      vault: await this.vaultState(base, vault)
     }
+  }
+
+  private async vaultState(base: string, vault: ApiPrefs['vault']): Promise<VaultState> {
+    const state = this.deps.vault?.state() ?? { managed: false, enabled: false, url: vault.url, clientId: vault.clientId, saved: false, key: '', write: false, autoApprove: false, accounts: null, error: null }
+    const mcpUrl = `${base}/mcp/vault`
+    return { ...state, mcpUrl, agents: (await this.deps.vault?.agents?.state(mcpUrl, state.key)) ?? null }
   }
 
   /** Starts or stops the server to match the settings; a key is made on first use. */

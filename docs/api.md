@@ -378,3 +378,5 @@ get `421`, so a web page cannot reach the API by pointing its own domain at this
 
 In a [container](kubernetes.md) the API also listens on the pod's network and accepts the host names of its ingress
 and Service; every other name still gets `421`.
+
+The [agents' vault](agent-vault.md) at `/mcp/vault` has a key of its own: the API key does not open it.

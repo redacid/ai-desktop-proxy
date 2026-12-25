@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { EFFORTS, VERBOSITY, type ApiAction, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionInfo, type AudioEngine, type WhisperDevice, type WhisperModel } from '@shared/ipc'
+import { EFFORTS, VERBOSITY, type ApiAction, type ApiSettings, type ApiState, type LoginSource, type ModelTuning, type SubscriptionInfo, type AudioEngine, type VaultAgent, type VaultAgentState, type VaultState, type WhisperDevice, type WhisperModel } from '@shared/ipc'
 
 const SOURCE_LABEL: Record<LoginSource, string> = {
   existing: 'Your own login',
@@ -162,6 +162,132 @@ function VoiceStudioFields({ value, onSave }: { value: { url: string; key: strin
   </>
 }
 
+const AGENTS: [VaultAgent, string][] = [['claude', 'Claude Code'], ['codex', 'Codex']]
+const AGENT_STATE: Record<VaultAgentState, string> = {
+  missing: 'not installed', off: 'not added', on: 'added for all projects', stale: 'added with an old address or key',
+  'by-hand': 'added by hand', foreign: 'has another MCP server named "vault"', unreadable: 'its config could not be read'
+}
+
+/** The agents' vault: its login (the secrets are sent once and never come back), and how agents connect to it. */
+function VaultCard({ vault, apiOn, locked, act }: { vault: VaultState; apiOn: boolean; locked: boolean; act: (a: ApiAction) => Promise<void> }): React.JSX.Element {
+  const [url, setUrl] = useState(vault.url)
+  const [clientId, setClientId] = useState(vault.clientId)
+  const [clientSecret, setClientSecret] = useState('')
+  const [password, setPassword] = useState('')
+  const [editing, setEditing] = useState(false)
+  // Settings that worked: forget what was typed.
+  useEffect(() => {
+    setUrl(vault.url)
+    setClientId(vault.clientId)
+    setClientSecret('')
+    setPassword('')
+    if (vault.saved) setEditing(false)
+  }, [vault.url, vault.clientId, vault.saved])
+  const health = !vault.enabled || !apiOn ? 'unknown' : vault.error ? 'down' : vault.accounts === null ? 'unknown' : 'ok'
+  // The server build has no keyring to keep the secrets with: there they come from a Kubernetes Secret.
+  const editable = !vault.managed && window.api.platform === 'desktop'
+  const claude = `claude mcp add --scope user --transport http vault ${vault.mcpUrl} --header "Authorization: Bearer ${vault.key}"`
+  const codex = `[mcp_servers.vault]\nurl = "${vault.mcpUrl}"\nhttp_headers = { Authorization = "Bearer ${vault.key}" }\n`
+  return (
+    <section className="card vault">
+      <header>
+        <span className={`dot ${health}`} />
+        <h2>Agents&apos; vault</h2>
+        {!vault.managed && vault.saved && (
+          <label className="switch" title={vault.enabled ? 'Close the vault to agents' : 'Open the vault to agents'}>
+            <input type="checkbox" checked={vault.enabled} disabled={locked}
+              onChange={(e) => void act({ action: e.target.checked ? 'vault-on' : 'vault-off' })} />
+            <span />
+          </label>
+        )}
+      </header>
+      <p>
+        Lets agents use accounts from a separate Bitwarden or Vaultwarden login over MCP. They see names, addresses and your
+        notes; the app fills in the password and sends the request only to an address saved in the entry.
+      </p>
+      <p className="health">
+        {!vault.saved ? 'not set up' : !vault.enabled ? 'off' : !apiOn ? 'waiting for the API to start'
+          : vault.accounts === null ? (vault.error ? 'not open' : 'opening…') : `${vault.accounts} account${vault.accounts === 1 ? '' : 's'} from ${vault.url}`}
+      </p>
+      {vault.error && <p className="error-inline">{vault.error}</p>}
+      {editable && (!vault.saved || editing) && (
+        <fieldset className="tuning" disabled={locked}>
+          <label>Server address
+            <input type="text" value={url} placeholder="https://vault.example.com" onChange={(e) => setUrl(e.target.value)} />
+          </label>
+          <label>Client ID
+            <input type="text" value={clientId} placeholder="user.xxxxxxxx-…" autoComplete="off" onChange={(e) => setClientId(e.target.value)} />
+          </label>
+          <label>Client secret
+            <input type="password" value={clientSecret} autoComplete="off" onChange={(e) => setClientSecret(e.target.value)} />
+          </label>
+          <label>Master password
+            <input type="password" value={password} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <button disabled={!url || !clientId || !clientSecret || !password}
+            onClick={() => void act({ action: 'vault-save', url, clientId, clientSecret, password }).then(() => { setClientSecret(''); setPassword('') })}>
+            Check and save
+          </button>
+          {editing && <button onClick={() => setEditing(false)}>Cancel</button>}
+        </fieldset>
+      )}
+      {vault.saved && (
+        <label className="check">
+          <input type="checkbox" checked={vault.write} disabled={locked || vault.managed} onChange={(e) => void act({ action: 'vault-write', on: e.target.checked })} />
+          <span> Agents may add and change accounts and SSH keys</span>
+        </label>
+      )}
+      {vault.saved && vault.write && (
+        <label className="check">
+          <input type="checkbox" checked={vault.autoApprove} disabled={locked || vault.managed} onChange={(e) => void act({ action: 'vault-write', on: true, autoApprove: e.target.checked })} />
+          <span> …without asking for approval</span>
+        </label>
+      )}
+      {vault.saved && vault.write && (
+        <p className="detail small">
+          They cannot delete entries. {vault.autoApprove
+            ? 'Nothing waits for you: an agent can add any address to an account and send its secrets there.'
+            : 'A new name or other addresses for an account that has a secret wait for your approval here.'}{' '}
+          Restart agent sessions after changing this.
+        </p>
+      )}
+      {vault.enabled && vault.agents && AGENTS.map(([agent, name]) => {
+        const state = vault.agents![agent]
+        return (
+          <p key={agent}>
+            {name}: {AGENT_STATE[state]}{' '}
+            {(state === 'off' || state === 'stale') && (
+              <button disabled={locked} onClick={() => void act({ action: 'vault-connect', agent })}>{state === 'off' ? `Add to ${name}` : 'Update'}</button>
+            )}{' '}
+            {(state === 'on' || state === 'stale') && (
+              <button className="link" disabled={locked} onClick={() => void act({ action: 'vault-disconnect', agent })}>Remove from {name}</button>
+            )}
+          </p>
+        )
+      })}
+      {vault.saved && (
+        <p>
+          {vault.enabled && <>
+            <button className="link" onClick={() => copy(claude)}>Copy command for Claude Code</button>{' '}
+            <button className="link" onClick={() => copy(codex)}>Copy config for Codex</button>{' '}
+            <button className="link" disabled={locked} onClick={() => void act({ action: 'vault-check' })}>Read again</button>{' '}
+          </>}
+          {!vault.managed && <>
+            <button className="link" disabled={locked} onClick={() => setEditing(true)}>Change login</button>{' '}
+            <button className="link" disabled={locked} onClick={() => void act({ action: 'vault-remove' })}>Remove</button>
+          </>}
+        </p>
+      )}
+      <p className="detail small">
+        {!editable ? 'Set with the vault values of the Helm chart (or the ADP_VAULT_ variables). ' : 'Use an account made only for agents, never your own. The client ID and secret are in its web vault under Settings → Security → Keys; '
+          + 'the secrets are kept encrypted with the system keyring. '}
+        {vault.agents && 'Restart agent sessions after adding the vault. '}
+        The copies are for agents on other computers and contain the vault&apos;s key; the Codex lines go at the end of <code>~/.codex/config.toml</code>.
+      </p>
+    </section>
+  )
+}
+
 /** Piper voices offered on the card; others from huggingface.co/rhasspy/piper-voices are kept when already set. */
 const PIPER_VOICES: [string, string][] = [
   ['uk_UA-lada-medium', 'Ukrainian: Lada (63 MB)'], ['uk_UA-tetiana-high', 'Ukrainian: Tetiana, high (114 MB)'],
@@ -223,7 +349,7 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
   async function act(action: ApiAction): Promise<void> {
     setBusy(true)
     setError(null)
-    if (action.action === 'install') onLogStart()
+    if (action.action === 'install' || action.action === 'vault-save') onLogStart()
     try {
       const result = await window.api.apiAction(action)
       setState(result.state)
@@ -394,6 +520,7 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
         {' '}Detection can mistake close languages (Ukrainian for Russian): set the language you speak.
       </p>
     </section>
+    <VaultCard vault={state.vault} apiOn={state.listening} locked={locked} act={act} />
     {error && <p className="error">{error}</p>}
     {state.subscriptions.map((sub) => (
       <Subscription key={sub.id} sub={sub} locked={locked} tuning={state.tuning[sub.id]}
