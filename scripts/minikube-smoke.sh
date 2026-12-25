@@ -16,9 +16,10 @@ pids=()
 cleanup() { [ ${#pids[@]} -eq 0 ] || kill "${pids[@]}" 2>/dev/null || true; rm -rf "$tmp"; }
 trap cleanup EXIT
 
-k port-forward "svc/$fullname-web" "$web_port:$(k get svc "$fullname-web" -o jsonpath='{.spec.ports[0].port}')" >"$tmp/pf-web.log" 2>&1 &
+# Not through k(): the background job would be a subshell, and killing it would leave kubectl running.
+kubectl --context "$ctx" -n "$ns" port-forward "svc/$fullname-web" "$web_port:$(k get svc "$fullname-web" -o jsonpath='{.spec.ports[0].port}')" >"$tmp/pf-web.log" 2>&1 &
 pids+=($!)
-k port-forward "svc/$fullname-api" "$api_port:$(k get svc "$fullname-api" -o jsonpath='{.spec.ports[0].port}')" >"$tmp/pf-api.log" 2>&1 &
+kubectl --context "$ctx" -n "$ns" port-forward "svc/$fullname-api" "$api_port:$(k get svc "$fullname-api" -o jsonpath='{.spec.ports[0].port}')" >"$tmp/pf-api.log" 2>&1 &
 pids+=($!)
 
 # Wait for both forwards (and the API, which starts after the web interface) to answer at all.

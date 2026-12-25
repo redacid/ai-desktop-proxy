@@ -43,7 +43,10 @@ COPY package.json ./
 
 # Everything the app keeps lives under HOME, which is the volume: settings, the subscriptions' logins,
 # unit files, mitmproxy's CA and whatever is installed from the interface (uv tools, Python, npm packages).
+# Claude Code and Codex started in the container by hand use the logins made on the API tab.
 ENV HOME=/data \
+    CLAUDE_CONFIG_DIR=/data/.config/ai-desktop-proxy/subscriptions/claude \
+    CODEX_HOME=/data/.config/ai-desktop-proxy/subscriptions/codex \
     PATH=/data/.local/bin:$PATH \
     ADP_VERSION=${VERSION} \
     ADP_WEB_HOST=0.0.0.0 \

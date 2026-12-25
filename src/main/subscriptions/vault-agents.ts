@@ -14,6 +14,10 @@ import type { Runner } from '../proxy/exec'
  */
 
 const NAME = 'vault'
+
+/** Where agents beside the app reach the vault: also in a container, whose public address may lead through an ingress. */
+export const localVaultUrl = (port: number): string => `http://127.0.0.1:${port}/mcp/vault`
+
 const MARKER = "# Added by AI Desktop Proxy (agents' vault); disconnect Codex on the API tab to remove it."
 const BLOCK = new RegExp(`\\n?${MARKER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n\\[mcp_servers\\.${NAME}\\]\\nurl = .*\\nhttp_headers = .*\\n?`)
 

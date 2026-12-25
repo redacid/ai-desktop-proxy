@@ -1,3 +1,4 @@
+import type { VaultManager } from './vault-manager'
 import { describe, expect, it } from 'vitest'
 import { NO_TUNING } from '@shared/ipc'
 import type { ApiPrefs } from '../store'
@@ -58,6 +59,19 @@ describe('SubscriptionApi request log', () => {
     prefs = { ...prefs, logRequests: true }
     await api.apply()
     expect(api.server.log.enabled).toBe(true)
+  })
+})
+
+describe('the vault in the server build', () => {
+  it('is copied with the public address, while the agents beside the app use the loopback one', async () => {
+    const asked: string[] = []
+    const vault = {
+      state: () => ({ managed: true, enabled: true, key: 'vault-key' }),
+      agents: { state: async (url: string, key: string) => { asked.push(url, key); return { claude: 'off', codex: 'on' } } }
+    } as unknown as VaultManager
+    const api = new SubscriptionApi({ prefs: () => ({ port: 8879 }) as ApiPrefs, vault, subscriptions: {} } as unknown as ConstructorParameters<typeof SubscriptionApi>[0])
+    expect(await api['vaultState']('https://api.example.com', {} as ApiPrefs['vault'])).toMatchObject({ mcpUrl: 'https://api.example.com/mcp/vault', agents: { claude: 'off', codex: 'on' } })
+    expect(asked).toEqual(['http://127.0.0.1:8879/mcp/vault', 'vault-key'])
   })
 })
 
