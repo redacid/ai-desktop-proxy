@@ -17,6 +17,7 @@ export interface EditArgs {
   notes?: unknown
   fields?: unknown
   private_key?: unknown
+  fill_in?: unknown
 }
 
 const text = (args: EditArgs, key: keyof EditArgs): string | undefined => {
@@ -72,6 +73,21 @@ export function newLogin(args: EditArgs): Omit<VaultItem, 'id'> {
     ...blank, type: LOGIN, name: called, notes: text(args, 'notes') ?? null, fields: mergeFields(args, []),
     login: { username: text(args, 'username') ?? null, password: password(args) ?? null, totp: null, uris: (addresses(args) ?? []).map((uri) => ({ uri, match: null })) }
   }
+}
+
+/**
+ * An entry for the user to finish in the vault: all but the secrets. `fill_in` names what they type there: username,
+ * password, or a hidden custom field. Secrets given anyway are refused, as this is the way to keep them from the agent.
+ */
+export function newTemplate(args: EditArgs): Omit<VaultItem, 'id'> {
+  const wanted = args.fill_in
+  if (!Array.isArray(wanted) || !wanted.length || wanted.some((w) => typeof w !== 'string' || !w.trim())) throw new Error('fill_in must list what the user has to fill in, e.g. ["username", "password"] or ["api_key"]')
+  if ([args.password, args.generate_password, args.fields].some((v) => v !== undefined)) throw new Error('a template has no secrets: name them in fill_in, or use add_account')
+  if (!addresses(args)?.length) throw new Error('addresses is required: the secret may be sent only there')
+  if (!text(args, 'notes')?.trim()) throw new Error('notes is required: say what to fill in and where to get it')
+  const own = [...new Set(wanted as string[])].filter((w) => w !== 'username' && w !== 'password')
+  if (own.some((w) => /[{}]/.test(w))) throw new Error('a field name must not have { or }')
+  return { ...newLogin(args), fields: own.map((w) => ({ name: w, value: '', type: 1 })) }
 }
 
 /** The entry with the changes; everything not named stays, also what this app does not know. */

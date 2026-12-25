@@ -83,12 +83,12 @@ Expose the address only over TLS: whoever has the key can use every account in t
 |---|---|
 | `list_accounts` | The accounts with their addresses, usernames, notes and placeholders |
 | `http_request` | Sends an HTTP request with placeholders filled in and returns the answer |
-
 | `add_account` | Saves a new account; the app can generate the password |
+| `add_account_template` | Saves an account without its secrets and returns a link, for you to fill them in |
 | `update_account` | Changes the name, username, password, addresses, notes or custom fields |
 | `add_ssh_key` | Makes an Ed25519 key pair, saves it and returns the public key; or saves an existing key |
 
-The last three are there only when you let agents change the vault, see below.
+The last four are there only when you let agents change the vault, see below.
 
 Placeholders go in a header or the body: `{{username}}`, `{{password}}`, `{{basic}}` (username and password for a
 `Basic` header) and `{{field:name}}` for a custom field. For example:
@@ -111,6 +111,17 @@ to entries shared through an organization; new entries go into the account's own
   secret be sent there. So do a new name and the removal of an address, as you recognize the account by them. In the server build the question appears in the web interface; with no tab open it is refused.
 - Agents cannot delete entries, but they can replace a password or the notes. Agents follow the notes of an entry, so
   look over notes an agent wrote.
+
+### Templates to fill in
+
+When only you can get the credentials, ask the agent: "make a template for X in the vault". It saves the name, the
+addresses, notes on how to use the account, and empty fields, and gives you a link. Then:
+
+1. Open the entry in Vaultwarden, signed in to the agents' account.
+2. **Check the addresses**: agents can send what you type there, and nobody asks again. Compare them with the service's own site.
+3. Fill in the empty fields and save. Agents can use the entry within a minute, or at once after **Read again**.
+
+The credentials never pass through the conversation.
 
 ### Without approval
 

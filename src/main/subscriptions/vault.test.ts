@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ApiPrefs } from '../store'
 import { ApiServer } from './server'
 import { run } from '../proxy/exec'
-import { changed, needsApproval, newLogin, newSshKey } from './vault-edit'
+import { changed, needsApproval, newLogin, newSshKey, newTemplate } from './vault-edit'
 import { buildRequest, bwError, hideSecrets, takeVaultConfig, Vault, type BwRunner, type VaultConfig } from './vault'
 import { origins, type VaultItem } from './vault-item'
 import { VaultManager } from './vault-manager'
@@ -141,7 +141,7 @@ describe('/mcp/vault', () => {
     expect((await result(await call('initialize'))).instructions).toMatch(/list_accounts/)
     const text = (await result(await call('tools/call', { name: 'list_accounts', arguments: {} }))).content[0].text as string
     expect(JSON.parse(text)).toEqual([{ id: '1', name: 'Git', addresses: ['https://git.test'], username: 'bot', notes: 'Password is [hidden]',
-      placeholders: ['{{username}}', '{{password}}', '{{basic}}', '{{field:token}}'] }])
+      placeholders: ['{{username}}', '{{password}}', '{{basic}}', '{{field:token}}'], empty: [] }])
     expect(calls.map((c) => c.args[0])).toEqual(['logout', 'config', 'login', 'unlock', 'sync', 'list'])
     expect(JSON.stringify(calls.map((c) => c.args))).not.toMatch(/master pw|"cs"|session-1/)
     expect(calls.every((c) => c.env.BITWARDENCLI_APPDATA_DIR === dir)).toBe(true)
@@ -205,7 +205,7 @@ describe('changes by agents', () => {
     expect(await text(await call(...tool('add_account', { name: 'x' })))).toMatch(/unknown tool/)
     expect(items).toHaveLength(1)
     vault.write = true
-    expect((await result(await call('tools/list'))).tools).toHaveLength(5)
+    expect((await result(await call('tools/list'))).tools).toHaveLength(6)
   })
 
   it('add an account whose generated password the agent does not see, given to bw on stdin', async () => {
@@ -260,6 +260,29 @@ describe('changes by agents', () => {
     vault.autoApprove = false
     expect(await rename('Other')).toMatch(/asked/)
     expect(items[0].name).toBe('Git API')
+  })
+
+  it('make a template that the user fills in', async () => {
+    const items: VaultItem[] = []
+    const vault = new Vault({ ...config, write: true }, dir, fakeBw(() => items), fetch, () => {})
+    const call = await start(vault)
+    const args = { name: 'Cloud', addresses: ['https://api.cloud.test/v2'], notes: 'Key: Settings, read only.', fill_in: ['api_key'] }
+    const answer = JSON.parse(await text(await call(...tool('add_account_template', args))))
+    expect(answer).toMatchObject({ saved: true, fill_in: ['api_key'], placeholders: [], open: expect.stringMatching(/\/#\/vault\?itemId=new&action=edit$/) })
+    expect(items[0]).toMatchObject({ name: 'Cloud', notes: args.notes, fields: [{ name: 'api_key', type: 1 }] })
+    const listed = async (): Promise<{ empty: string[]; placeholders: string[] }> => JSON.parse(await text(await call(...tool('list_accounts', {}))))[0]
+    expect((await listed()).empty).toContain('api_key')
+    const request = tool('http_request', { account: 'Cloud', url: 'https://api.cloud.test/v2', headers: { Authorization: 'Bearer {{field:api_key}}' } })
+    expect(await text(await call(...request))).toMatch(/no value for .*try again in a minute/)
+    items[0].fields![0].value = 'key-123456'
+    await vault.check()
+    expect(await listed()).toMatchObject({ empty: ['username', 'password'], placeholders: ['{{field:api_key}}'] })
+
+    expect(() => newTemplate({ ...args, fill_in: [] })).toThrow(/fill_in must list/)
+    expect(() => newTemplate({ ...args, password: 'x' })).toThrow(/no secrets/)
+    expect(() => newTemplate({ ...args, addresses: [] })).toThrow(/addresses is required/)
+    expect(() => newTemplate({ ...args, notes: ' ' })).toThrow(/notes is required/)
+    expect(newTemplate({ ...args, fill_in: ['username', 'password'] }).fields).toEqual([])
   })
 
   it('keep what they do not name, and check what they get', () => {
