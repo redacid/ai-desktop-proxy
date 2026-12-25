@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.29 — 2026-12-25
+
+Changes since 0.2.28.
+
+- Give API requests the agents' vault and MCP servers (#30) (7b42a20)
+
 ## 0.2.28 — 2026-12-25
 
 Changes since 0.2.27.
