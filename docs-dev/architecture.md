@@ -348,7 +348,8 @@ These protect the user's configs and running sessions; keep them when changing c
 - Never touch a headroom the app did not start.
 - The agents' vault: a secret never goes into an MCP answer, an error, a log, a command line or (unencrypted) the
   settings file, and never to an origin its entry does not name. An agent cannot change the origins or the name of an entry with a
-  secret without the user's approval. Never use the user's own `bw` data folder.
+  secret without the user's approval, unless the user turned approval off (`autoApprove`, off by default; such changes are
+  logged). Never use the user's own `bw` data folder.
 - Install anything only after the user confirms a dialog that names the command. In the server build the dialog is
   in the browser, and no open interface means no.
 - `~/.jetbrains/acp.json` and AIR's `~/.config/JetBrains/Air/acp.json`: change only the agent entries marked `AI_DESKTOP_PROXY=1`; refuse a file that does not

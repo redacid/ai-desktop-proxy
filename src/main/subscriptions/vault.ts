@@ -29,6 +29,8 @@ export interface VaultConfig {
   key: string
   /** Agents may add and change entries. */
   write?: boolean
+  /** Changes that would wait for the user's approval are made without it. */
+  autoApprove?: boolean
 }
 
 const VARIABLES = {
@@ -42,6 +44,8 @@ const VARIABLES = {
 export function takeVaultConfig(env: NodeJS.ProcessEnv): VaultConfig | null {
   const write = env.ADP_VAULT_WRITE === 'true'
   delete env.ADP_VAULT_WRITE
+  const autoApprove = env.ADP_VAULT_AUTO_APPROVE === 'true'
+  delete env.ADP_VAULT_AUTO_APPROVE
   const config = Object.fromEntries(Object.entries(VARIABLES).map(([k, name]) => {
     const value = env[name] ?? ''
     delete env[name]
@@ -52,7 +56,7 @@ export function takeVaultConfig(env: NodeJS.ProcessEnv): VaultConfig | null {
   if (missing.length) throw new Error(`the agents' vault needs ${missing.join(', ')}`)
   if (!/^https?:\/\/[^/@]+/.test(config.url) || !URL.canParse(config.url)) throw new Error('ADP_VAULT_URL must be an http(s) address')
   if (config.key.length < 24) throw new Error('ADP_VAULT_KEY must be at least 24 characters long')
-  return { ...config, write }
+  return { ...config, write, autoApprove }
 }
 
 const HIDDEN = '[hidden]'
@@ -209,7 +213,7 @@ const WRITE_TOOLS = [
   },
   {
     name: 'update_account',
-    description: 'Changes an account; what you leave out stays. A new name or other addresses for an account that has a secret need the user\'s approval in the app, so the call may wait.',
+    description: 'Changes an account; what you leave out stays. A new name or other addresses for an account that has a secret may need the user\'s approval in the app, so the call may wait.',
     inputSchema: {
       type: 'object', required: ['account'],
       properties: { account: { type: 'string', description: 'The id or exact name from list_accounts' }, name: { type: 'string', description: 'New name' }, ...editable }
@@ -264,6 +268,7 @@ export class Vault {
   private closed = false
   /** Agents may add and change entries. */
   write: boolean
+  autoApprove: boolean
   /** `bw` runs that use the data folder, one after another. */
   private queue: Promise<unknown> = Promise.resolve()
   /** Called when the state for the API tab changes. */
@@ -273,6 +278,7 @@ export class Vault {
     private readonly request: typeof fetch = fetch, private readonly log: (line: string) => void = console.log,
     private readonly confirm: (message: string, detail: string, ok: string) => Promise<boolean> = async () => false, private readonly exec: Runner = defaultRun) {
     this.write = config.write ?? false
+    this.autoApprove = config.autoApprove ?? false
   }
 
   get key(): string {
@@ -392,6 +398,11 @@ export class Vault {
     const item = await this.find(args.account)
     const next = changed(item, args)
     const asks = needsApproval(item, next)
+    if (asks.length && this.autoApprove) {
+      const answer = await this.store('edit', next, item.id)
+      this.log(`[vault] ${JSON.stringify(item.name)}: changed without approval: ${asks.join('; ')}`)
+      return answer
+    }
     if (asks.length && !(await this.confirm(`Let an agent change ${JSON.stringify(item.name)} in the vault?`,
       `${asks.join('\n')}\n\nAddresses now: ${origins(item).join(', ') || 'none'}\n\nAllow a new address only if you know it belongs to this service.`, 'Allow'))) {
       throw new Error(`the user did not allow this change (${asks.join('; ')}); nothing was changed`)

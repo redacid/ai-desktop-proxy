@@ -67,6 +67,12 @@ describe('takeVaultConfig', () => {
     expect(takeVaultConfig(env)).toMatchObject({ url: 'https://v.test', password: ' p ' })
     expect(env).toEqual({ PATH: '/bin' })
   })
+  it('lets agents change entries, with or without approval, only when told to', () => {
+    expect(takeVaultConfig({ ...full })).toMatchObject({ write: false, autoApprove: false })
+    const env: NodeJS.ProcessEnv = { ...full, ADP_VAULT_WRITE: 'true', ADP_VAULT_AUTO_APPROVE: 'true' }
+    expect(takeVaultConfig(env)).toMatchObject({ write: true, autoApprove: true })
+    expect(env).toEqual({})
+  })
   it('is null without settings and refuses a part of them or a short key', () => {
     expect(takeVaultConfig({})).toBeNull()
     expect(() => takeVaultConfig({ ADP_VAULT_URL: 'https://v.test' })).toThrow(/ADP_VAULT_PASSWORD/)
@@ -242,6 +248,20 @@ describe('changes by agents', () => {
     expect(origins(items[0])).toEqual(['https://api.git.test'])
   })
 
+  it('need no approval when the user turned it off, and are logged', async () => {
+    const items = [item()]
+    const lines: string[] = []
+    const vault = new Vault({ ...config, write: true, autoApprove: true }, dir, fakeBw(() => items), fetch, (l) => lines.push(l),
+      async () => { throw new Error('asked') })
+    const call = await start(vault)
+    const rename = (name: string): Promise<string> => call(...tool('update_account', { account: '1', name, addresses: ['https://api.git.test'] })).then(text)
+    expect(JSON.parse(await rename('Git API'))).toMatchObject({ saved: true, addresses: ['https://api.git.test'] })
+    expect(lines.join('\n')).toMatch(/"Git": changed without approval: New name: "Git API"; Send its secrets also to: https:\/\/api\.git\.test/)
+    vault.autoApprove = false
+    expect(await rename('Other')).toMatch(/asked/)
+    expect(items[0].name).toBe('Git API')
+  })
+
   it('keep what they do not name, and check what they get', () => {
     const before = { ...item({ login: { ...item().login, uris: [{ uri: 'https://git.test', match: 3 }] } }), folderId: 'f' } as VaultItem
     const next = changed(before, { addresses: ['https://git.test'], fields: { token: null, key: 'v' } })
@@ -275,7 +295,7 @@ describe('changes by agents', () => {
 describe('VaultManager', () => {
   const input = { url: 'https://vault.test/', clientId: 'user.abc', clientSecret: 'cs', password: 'master pw' }
   function manager(available = true, environment: VaultConfig | null = null): { m: VaultManager; prefs: () => ApiPrefs['vault'] } {
-    let prefs: ApiPrefs['vault'] = { enabled: false, url: '', clientId: '', secret: '', key: '', write: false }
+    let prefs: ApiPrefs['vault'] = { enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false }
     const m = new VaultManager({
       root: dir, environment, prefs: () => prefs, save: async (p) => { prefs = p }, confirm: async () => true, log: () => {}, onChange: () => {},
       bw: fakeBw(() => [item()]),
@@ -296,7 +316,20 @@ describe('VaultManager', () => {
     await m.setEnabled(true)
     expect(m.state().accounts).toBe(1)
     await m.remove()
-    expect(prefs()).toEqual({ enabled: false, url: '', clientId: '', secret: '', key: '', write: false })
+    expect(prefs()).toEqual({ enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false })
+  })
+
+  it('turns approval off only together with changes, for the open vault and the next one', async () => {
+    const { m, prefs } = manager()
+    await m.save(input)
+    await m.setWrite(true, true)
+    expect(m.current).toMatchObject({ write: true, autoApprove: true })
+    await m.setEnabled(false)
+    await m.setEnabled(true)
+    expect(m.current).toMatchObject({ write: true, autoApprove: true })
+    await m.setWrite(false, true)
+    expect(m.current).toMatchObject({ write: false, autoApprove: false })
+    expect(prefs()).toMatchObject({ write: false, autoApprove: false })
   })
 
   it('keeps the settings from before when new ones fail', async () => {

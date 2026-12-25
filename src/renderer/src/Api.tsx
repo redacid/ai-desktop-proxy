@@ -238,8 +238,16 @@ function VaultCard({ vault, apiOn, locked, act }: { vault: VaultState; apiOn: bo
         </label>
       )}
       {vault.saved && vault.write && (
+        <label className="check">
+          <input type="checkbox" checked={vault.autoApprove} disabled={locked || vault.managed} onChange={(e) => void act({ action: 'vault-write', on: true, autoApprove: e.target.checked })} />
+          <span> …without asking for approval</span>
+        </label>
+      )}
+      {vault.saved && vault.write && (
         <p className="detail small">
-          They cannot delete entries. A new name or other addresses for an account that has a secret wait for your approval here.
+          They cannot delete entries. {vault.autoApprove
+            ? 'Nothing waits for you: an agent can add any address to an account and send its secrets there.'
+            : 'A new name or other addresses for an account that has a secret wait for your approval here.'}{' '}
           Restart agent sessions after changing this.
         </p>
       )}

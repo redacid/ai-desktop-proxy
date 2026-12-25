@@ -112,6 +112,16 @@ to entries shared through an organization; new entries go into the account's own
 - Agents cannot delete entries, but they can replace a password or the notes. Agents follow the notes of an entry, so
   look over notes an agent wrote.
 
+### Without approval
+
+Where nobody is there to answer, as in a cluster, turn on **…without asking for approval** under that switch
+(`vault.autoApprove: true` in the chart, or `ADP_VAULT_AUTO_APPROVE=true`; it needs `vault.write` too). Changes are then
+made at once, and those that would have waited are written to the app's output (the pod's log) with what changed.
+
+This removes the protection against sending a secret elsewhere: an agent misled by a web page or a file can add an
+address to an account and send its password there. Keep only accounts with narrow rights in this vault, use tokens
+rather than main passwords, and keep a backup of Vaultwarden.
+
 ## Limits
 
 - Only HTTP requests: agents can store SSH keys but not connect with them yet; databases and login forms in a browser are not supported yet.

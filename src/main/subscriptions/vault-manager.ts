@@ -55,11 +55,11 @@ export class VaultManager {
 
   state(): Omit<VaultState, 'mcpUrl' | 'agents'> {
     const { environment } = this.deps
-    const { enabled, url, clientId, secret, key, write } = this.deps.prefs()
+    const { enabled, url, clientId, secret, key, write, autoApprove } = this.deps.prefs()
     const read = this.current?.state() ?? { accounts: null, error: null }
     const settings = environment
-      ? { managed: true, enabled: true, url: environment.url, clientId: environment.clientId, saved: true, key: environment.key, write: environment.write ?? false }
-      : { managed: false, enabled, url, clientId, saved: !!secret, key, write }
+      ? { managed: true, enabled: true, url: environment.url, clientId: environment.clientId, saved: true, key: environment.key, write: environment.write ?? false, autoApprove: environment.autoApprove ?? false }
+      : { managed: false, enabled, url, clientId, saved: !!secret, key, write, autoApprove }
     return { ...settings, accounts: read.accounts, error: this.error ?? read.error }
   }
 
@@ -89,11 +89,11 @@ export class VaultManager {
   }
 
   private async stored(): Promise<VaultConfig | null> {
-    const { enabled, url, clientId, secret, key, write } = this.deps.prefs()
+    const { enabled, url, clientId, secret, key, write, autoApprove } = this.deps.prefs()
     if (!enabled || !secret) return null
     if (!(await this.deps.secrets?.available())) throw new Error('the system keyring is not available, so the vault settings cannot be read')
     const { clientSecret, password } = JSON.parse(await this.deps.secrets!.decrypt(secret)) as Pick<VaultConfig, 'clientSecret' | 'password'>
-    return { url, clientId, clientSecret, password, key, write }
+    return { url, clientId, clientSecret, password, key, write, autoApprove }
   }
 
   /** Tries the settings and, when the vault opens, stores them and turns it on. Null when done, '' when declined, otherwise the error. */
@@ -110,7 +110,7 @@ export class VaultManager {
     const bw = await this.runner(true)
     if (typeof bw === 'string') return bw
     if (!bw) return ''
-    const config = { url, clientId, clientSecret, password: input.password, key: prefs().key || newKey(), write: prefs().write }
+    const config = { url, clientId, clientSecret, password: input.password, key: prefs().key || newKey(), write: prefs().write, autoApprove: prefs().autoApprove }
     await this.current?.close()
     const vault = this.open(config, bw)
     try {
@@ -120,7 +120,7 @@ export class VaultManager {
       await this.start() // the settings from before, if any
       return `the vault did not open: ${(err as Error).message}`
     }
-    await this.deps.save({ enabled: true, url, clientId, secret: await secrets!.encrypt(JSON.stringify({ clientSecret, password: input.password })), key: config.key, write: config.write })
+    await this.deps.save({ enabled: true, url, clientId, secret: await secrets!.encrypt(JSON.stringify({ clientSecret, password: input.password })), key: config.key, write: config.write, autoApprove: config.autoApprove })
     this.current = vault
     this.error = null
     this.deps.onChange()
@@ -133,10 +133,11 @@ export class VaultManager {
     await this.start()
   }
 
-  async setWrite(write: boolean): Promise<void> {
+  /** What agents may change, and whether without approval; the latter goes off with the former. */
+  async setWrite(write: boolean, autoApprove = false): Promise<void> {
     if (this.deps.environment) return
-    await this.deps.save({ ...this.deps.prefs(), write })
-    if (this.current) this.current.write = write
+    await this.deps.save({ ...this.deps.prefs(), write, autoApprove: write && autoApprove })
+    if (this.current) Object.assign(this.current, { write, autoApprove: write && autoApprove })
     this.deps.onChange()
   }
 
@@ -147,7 +148,7 @@ export class VaultManager {
       'The stored client secret, master password and MCP key, the local copy of the vault, and the entries the app added to Claude Code and Codex are deleted from this computer. The account on the server stays.', 'Remove'))) return
     // First: their entries hold the key.
     for (const agent of ['claude', 'codex'] as const) await this.deps.agents?.disconnect(agent)
-    await this.deps.save({ enabled: false, url: '', clientId: '', secret: '', key: '', write: false })
+    await this.deps.save({ enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false })
     await this.start()
     await fs.rm(this.folder, { recursive: true, force: true })
   }

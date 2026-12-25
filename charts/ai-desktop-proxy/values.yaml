@@ -95,6 +95,8 @@ vault:
   existingSecret: ""
   # Let agents add and change accounts and SSH keys. Approvals are asked in the web interface; with no tab open they are refused.
   write: false
+  # With write: make every change without approval. An agent can then add any address to an account and send its secrets there.
+  autoApprove: false
 
 extraEnv: []
 resources:

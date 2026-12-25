@@ -394,6 +394,8 @@ export interface VaultState {
   mcpUrl: string
   /** Agents may add and change entries. */
   write: boolean
+  /** ... also what would otherwise wait for the user's approval. */
+  autoApprove: boolean
   /** Entries found at the last reading; null before one or after a failure. */
   accounts: number | null
   error: string | null
@@ -447,7 +449,7 @@ export type ApiAction =
   | { action: 'send-code'; provider: SubscriptionId; code: string }
   | { action: 'vault-save'; url: string; clientId: string; clientSecret: string; password: string }
   | { action: 'vault-connect' | 'vault-disconnect'; agent: VaultAgent }
-  | { action: 'vault-write'; on: boolean }
+  | { action: 'vault-write'; on: boolean; autoApprove?: boolean }
   | { action: 'vault-on' | 'vault-off' | 'vault-check' | 'vault-remove' }
 
 /** A question the server build asks in the browser where the desktop shows a native dialog. */
