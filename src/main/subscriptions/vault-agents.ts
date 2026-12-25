@@ -123,9 +123,11 @@ export class VaultAgents {
       throw new Error(`the "${NAME}" server in ${this.codexConfig} was edited by hand; remove it there`)
     }
     await backupOnce(this.codexConfig, this.codexConfig + BACKUP_SUFFIX)
+    // Before the key goes in, as the write keeps the file's mode (a new file is private anyway).
+    if (BLOCK.test(after) && (await exists(this.codexConfig))) {
+      const { mode } = await fs.stat(this.codexConfig)
+      if (mode & 0o077) await fs.chmod(this.codexConfig, mode & 0o700)
+    }
     await writeTextAtomic(this.codexConfig, after)
-    // The file now holds the key: nobody else may read it.
-    const { mode } = await fs.stat(this.codexConfig)
-    if (BLOCK.test(after) && mode & 0o077) await fs.chmod(this.codexConfig, mode & 0o700)
   }
 }
