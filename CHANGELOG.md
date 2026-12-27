@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.30 — 2026-12-27
+
+Changes since 0.2.29.
+
+- Add shared rules and Basic Memory (#31) (074879a)
+- Make the vault's address a link on its card (95a7215)
+
 ## 0.2.29 — 2026-12-25
 
 Changes since 0.2.28.
