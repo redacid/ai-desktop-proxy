@@ -76,21 +76,37 @@ def web_only(self, uri, *args, **kwargs):
 MarkItDown.convert_uri = web_only
 from markitdown_mcp.__main__ import main
 main()`
-/** Runs Basic Memory so that API requests can add to the notes but not replace or erase what is there. */
-const MEMORY_ADD_ONLY = `from fastmcp.exceptions import ToolError
+/**
+ * Runs Basic Memory with only `tools`, and lets API requests add to the notes but not replace or erase what is there.
+ * It names what is allowed, so that a tool or argument of a later version is refused until it is looked at.
+ */
+const memoryGuard = (tools: string[]): string => `from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware
 from basic_memory.mcp.server import mcp
+TOOLS = ${JSON.stringify(tools)}
+ARGS = {
+    "bm_write": {"content", "identifier", "title", "directory", "note_type", "tags", "metadata", "overwrite", "output_format", "project"},
+    "bm_edit": {"identifier", "command", "content", "section", "output_format", "project"},
+}
+EDITS = ("append", "prepend", "insert_before_section", "insert_after_section")
 class AddOnly(Middleware):
+    async def on_list_tools(self, context, call_next):
+        return [t for t in await call_next(context) if t.name in TOOLS]
     async def on_call_tool(self, context, call_next):
-        name, args = context.message.name, context.message.arguments or {}
-        if name in ("bm_delete", "bm_move", "bm_project_create"):
+        name, args = context.message.name, {k: v for k, v in (context.message.arguments or {}).items() if v is not None}
+        if name not in TOOLS:
             raise ToolError("Not available here")
-        if name == "bm_write":
-            if args.get("overwrite") or args.get("expected_checksum"):
-                raise ToolError("Existing notes cannot be replaced here; add to them with bm_edit append")
-            context.message.arguments = {**args, "overwrite": False}
-        if name == "bm_edit" and not any(args.get("command") == c for c in ("append", "prepend", "insert_before_section", "insert_after_section")):
-            raise ToolError("Only append, prepend, insert_before_section and insert_after_section are available here")
+        if name in ARGS:
+            extra = sorted(set(args) - ARGS[name])
+            if extra:
+                raise ToolError("Not available here: " + ", ".join(extra))
+            if name == "bm_write":
+                if args.get("overwrite"):
+                    raise ToolError("Existing notes cannot be replaced here; add to them with bm_edit append")
+                args["overwrite"] = False
+            elif args.get("command") not in EDITS:
+                raise ToolError("Only these commands are available here: " + ", ".join(EDITS))
+            context.message.arguments = args
         return await call_next(context)
 mcp.add_middleware(AddOnly())
 from basic_memory.cli.main import app
@@ -558,8 +574,8 @@ export class ToolManager extends EventEmitter {
       if (!command) continue
       if (id === 'basic-memory') {
         if (memory === 'off') continue
-        servers.push({ name: id, command, args: ['--python', MCP_PYTHON, '--from', `basic-memory==${version}`, 'python', '-c', MEMORY_ADD_ONLY, 'mcp'],
-          tools: [...MEMORY_READ, ...(memory === 'write' ? MEMORY_WRITE : [])] })
+        const tools = [...MEMORY_READ, ...(memory === 'write' ? MEMORY_WRITE : [])]
+        servers.push({ name: id, command, args: ['--python', MCP_PYTHON, '--from', `basic-memory==${version}`, 'python', '-c', memoryGuard(tools), 'mcp'], tools })
         continue
       }
       const { pkg, uv } = MCP_SERVERS.markitdown

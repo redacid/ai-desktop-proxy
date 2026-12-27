@@ -648,7 +648,13 @@ describe('MCP servers for API requests', () => {
     expect(servers[1].args).toEqual(['-y', 'codebase-memory-mcp@0.13.0', '--tool-profile=analysis'])
     expect(servers[2].tools).toContain('bm_read')
     expect(servers[2].tools).not.toContain('bm_write')
-    const writing = (await manager.apiServers('claude', 'write'))[2].tools
+    // The server itself refuses the rest, whatever the client allows.
+    const guard = (args: string[]): string => args[args.indexOf('-c') + 1]
+    expect(guard(servers[2].args)).toContain('TOOLS = ["bm_search",')
+    expect(guard(servers[2].args).split('\n').find((l) => l.startsWith('TOOLS'))).not.toContain('bm_write')
+    const { tools: writing, args } = (await manager.apiServers('claude', 'write'))[2]
+    expect(guard(args).split('\n').find((l) => l.startsWith('TOOLS'))).toContain('"bm_write","bm_edit"]')
+    expect(guard(args)).toContain('"bm_edit": {"identifier", "command", "content", "section", "output_format", "project"}')
     expect((await manager.apiServers('claude')).map((s) => s.name)).not.toContain('basic-memory')
     expect(writing).toContain('bm_write')
     expect(writing).not.toContain('bm_delete')
