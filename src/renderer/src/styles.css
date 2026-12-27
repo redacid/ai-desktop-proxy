@@ -59,7 +59,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .card.empty { text-align: center; padding: 40px 18px; }
 .card.empty .detail { margin-top: 6px; }
 .card header { display: flex; align-items: center; gap: 8px; }
-.health { margin: 12px 0 4px; font-weight: 600; text-transform: capitalize; }
+.health { margin: 12px 0 4px; font-weight: 600; }
+.health::first-letter { text-transform: uppercase; }
 .detail { margin: 0; color: var(--muted); }
 .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--unknown); }
 .dot.ok { background: var(--ok); }
@@ -307,7 +308,8 @@ button.danger { color: var(--down); border-color: color-mix(in srgb, var(--down)
 .tuning legend { padding: 0 4px; font-weight: 600; }
 .tuning label { display: flex; gap: 6px; align-items: center; }
 .tuning .detail { flex-basis: 100%; margin: 4px 0; }
-.card.api .health { text-transform: none; }
+.card.api .health::first-letter { text-transform: none; }
+.card.vault .check { display: block; margin: 4px 0; }
 
 /* Server build: confirmations in the browser instead of native dialogs. */
 dialog.confirm { max-width: 560px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); box-shadow: var(--shadow); padding: 20px 22px; }

@@ -207,7 +207,9 @@ function VaultCard({ vault, apiOn, locked, act }: { vault: VaultState; apiOn: bo
       </p>
       <p className="health">
         {!vault.saved ? 'not set up' : !vault.enabled ? 'off' : !apiOn ? 'waiting for the API to start'
-          : vault.accounts === null ? (vault.error ? 'not open' : 'opening…') : `${vault.accounts} account${vault.accounts === 1 ? '' : 's'} from ${vault.url}`}
+          : vault.accounts === null ? (vault.error ? 'not open' : 'opening…') : <>
+            {vault.accounts} account{vault.accounts === 1 ? '' : 's'} from <a href={vault.url} target="_blank" rel="noreferrer">{vault.url}</a>
+          </>}
       </p>
       {vault.error && <p className="error-inline">{vault.error}</p>}
       {editable && (!vault.saved || editing) && (
