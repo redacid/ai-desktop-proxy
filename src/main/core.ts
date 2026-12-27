@@ -17,6 +17,7 @@ import {
   type SubscriptionId,
   type ToolAction,
   type ToolActionResult,
+  type RulesSettings,
   type ToolId,
   type ToolInfo,
   type UserSettings
@@ -26,6 +27,7 @@ import { ClientManager } from './clients/manager'
 import { HeadroomBackend } from './compressors/headroom'
 import { HEADROOM_PACKAGE, HEADROOM_PYTHON, HEADROOM_UNIT, HeadroomService, localEndpoint } from './compressors/headroom-service'
 import { headroomArgs, headroomEnv, normalizeHeadroomOptions, validateHeadroomOptions } from './compressors/headroom-options'
+import { SharedRules } from './integrations/rules'
 import { approveToolAction, ToolManager } from './integrations/tools'
 import { run as defaultRun, runStreaming, type Runner } from './proxy/exec'
 import { defaultUnitFile, ProxyManager } from './proxy/manager'
@@ -102,6 +104,7 @@ export class Core extends EventEmitter {
   readonly monitor: StatusMonitor
   private readonly vault: VaultManager
   readonly tools: ToolManager | null
+  private readonly rules: SharedRules
   private busy = false
   private wasListening: boolean | null = null
   private portsSeen: string | null = null
@@ -115,6 +118,11 @@ export class Core extends EventEmitter {
     const store = this.store
     this.headroomService = new HeadroomService(() => store.settings, () => this.headroom().answering(), userUnitFile(HEADROOM_UNIT), runner,
       userUnitFile(LEGACY_HEADROOM_UNIT))
+    this.rules = new SharedRules({
+      claudeDir: process.env.CLAUDE_CONFIG_DIR || join(opts.home, '.claude'),
+      codexHome: process.env.CODEX_HOME || join(opts.home, '.codex'),
+      prefs: () => store.settings.rules, save: (rules) => store.update({ rules })
+    })
     this.tools = opts.tools
       ? new ToolManager({
         root: opts.userData, home: opts.home, ids: opts.tools === true ? undefined : opts.tools,
@@ -148,7 +156,8 @@ export class Core extends EventEmitter {
       onChange: () => this.subscriptionApi.emit('change')
     })
     this.subscriptionApi = new SubscriptionApi({
-      mcpServers: async (id) => id === 'gemini' ? [] : await this.tools?.apiServers(id) ?? [],
+      mcpServers: async (id) => id === 'gemini' ? [] : await this.tools?.apiServers(id, store.settings.api.memoryWrite) ?? [],
+      rules: (id, codexHome) => this.rules.forApi(id, codexHome),
       vault: this.vault,
       prefs: () => store.settings.api,
       save: (api) => store.update({ api }),
@@ -662,6 +671,8 @@ export class Core extends EventEmitter {
       [IPC.saveSettings]: (_c, s: UserSettings) => this.saveSettings(s),
       [IPC.getTools]: () => this.tools?.current ?? [],
       [IPC.checkTools]: () => this.tools?.refresh(true) ?? [],
+      [IPC.getRules]: () => this.rules.state(),
+      [IPC.saveRules]: (_c, r: RulesSettings) => this.rules.save(r),
       [IPC.toolAction]: (_c, id: ToolId, action: ToolAction) => this.toolAction(id, action),
       [IPC.getApi]: () => this.subscriptionApi.state(true),
       [IPC.saveApi]: (_c, s: ApiSettings) => this.saveApi(s),

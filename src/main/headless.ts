@@ -68,7 +68,7 @@ const core = new Core({
   adapters: [],
   apiClients: true,
   // The MCP servers that need no project folder, for the container's Claude Code and Codex and for API requests.
-  tools: ['markitdown', 'context7'],
+  tools: ['markitdown', 'context7', 'basic-memory'],
   runner: supervisor.runner,
   vault: vaultConfig(),
   exposure: {

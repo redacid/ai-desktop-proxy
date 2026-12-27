@@ -343,8 +343,8 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
     setBusy(true)
     setError(null)
     try {
-      const { enabled, sources, tuning, jetbrains, logRequests, mcpTools, transcription } = state
-      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, logRequests, mcpTools, transcription, ...patch })
+      const { enabled, sources, tuning, jetbrains, logRequests, mcpTools, memoryWrite, transcription } = state
+      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, logRequests, mcpTools, memoryWrite, transcription, ...patch })
       setState(result.state)
       setPort(String(result.state.port))
       if (result.error) setError(result.error)
@@ -540,7 +540,13 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
         <input type="checkbox" checked={state.mcpTools} disabled={busy} onChange={(e) => void save({ mcpTools: e.target.checked })} />
         <span> Give API requests the MCP servers connected on the Tools tab (Claude and Codex)</span>
       </label>
-      <p className="detail small">MarkItDown, Context7 and Codebase Memory, each for the client it is connected to. Whoever has the API key can then open web
+      {state.mcpTools && (
+        <label className="check">
+          <input type="checkbox" checked={state.memoryWrite} disabled={busy} onChange={(e) => void save({ memoryWrite: e.target.checked })} />
+          <span> …and let them write to Basic Memory, not only read it</span>
+        </label>
+      )}
+      <p className="detail small">MarkItDown, Context7, Codebase Memory and Basic Memory, each for the client it is connected to. Whoever has the API key can then open web
         addresses this machine reaches and read the code Codebase Memory has indexed. Answers start a little later.</p>
     </section>
     <VaultCard vault={state.vault} apiOn={state.listening} locked={locked} act={act} />

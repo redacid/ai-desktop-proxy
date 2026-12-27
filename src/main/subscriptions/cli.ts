@@ -137,7 +137,11 @@ export interface VaultAccess { url: string; key: string }
 const VAULT_SERVER = 'vault'
 
 /** An MCP server from the Tools tab that the tool starts for one request. */
-export interface LocalServer { name: string; command: string; args: string[]; env?: Record<string, string> }
+export interface LocalServer {
+  name: string; command: string; args: string[]; env?: Record<string, string>
+  /** The only tools allowed; all of them when missing. */
+  tools?: string[]
+}
 /** The first start downloads the server's package. */
 const MCP_START_TIMEOUT_S = 120
 /** Codex reads the key from here. */
@@ -152,7 +156,7 @@ function codexMcp(url: string | null, vaultUrl: string | null, servers: LocalSer
     `${name}={url=${JSON.stringify(address)},tool_timeout_sec=${MCP_CALL_TIMEOUT_S},default_tools_approval_mode="approve"${more}}`
   return `{${[...(url ? [server(MCP_SERVER, url)] : []),
     ...(vaultUrl ? [server(VAULT_SERVER, vaultUrl, `,bearer_token_env_var="${VAULT_KEY_VARIABLE}"`)] : []),
-    ...servers.map((s) => `${s.name}={command=${JSON.stringify(s.command)},args=${JSON.stringify(s.args)},startup_timeout_sec=${MCP_START_TIMEOUT_S},default_tools_approval_mode="approve"}`)].join(',')}}`
+    ...servers.map((s) => `${s.name}={command=${JSON.stringify(s.command)},args=${JSON.stringify(s.args)},startup_timeout_sec=${MCP_START_TIMEOUT_S},default_tools_approval_mode="approve"${s.tools ? `,enabled_tools=${JSON.stringify(s.tools)}` : ''}}`)].join(',')}}`
 }
 
 /**
@@ -177,9 +181,9 @@ export function command(id: SubscriptionId, model: string, system: string, promp
     // The caller's functions (see bridge.ts): only the MCP servers given here run, and only their tools are allowed.
     // The vault's comes in a file, as it holds the key.
     const open = { ...(mcpUrl ? { [MCP_SERVER]: { type: 'http', url: mcpUrl } } : {}),
-      ...Object.fromEntries(servers.map(({ name, ...server }) => [name, { type: 'stdio', ...server }])) }
+      ...Object.fromEntries(servers.map(({ name, tools: _, ...server }) => [name, { type: 'stdio', ...server }])) }
     const configs = [...(Object.keys(open).length ? [JSON.stringify({ mcpServers: open })] : []), ...(vault ? [vault.file] : [])]
-    const allowed = [...(mcpUrl ? [`mcp__${MCP_SERVER}`] : []), ...(vault ? [`mcp__${VAULT_SERVER}`] : []), ...servers.map((s) => `mcp__${s.name}`)]
+    const allowed = [...(mcpUrl ? [`mcp__${MCP_SERVER}`] : []), ...(vault ? [`mcp__${VAULT_SERVER}`] : []), ...servers.flatMap((s) => s.tools ? s.tools.map((t) => `mcp__${s.name}__${t}`) : [`mcp__${s.name}`])]
     if (configs.length) args.push('--mcp-config', ...configs, '--allowedTools', allowed.join(','))
     if (systemFile) args.push('--system-prompt-file', systemFile)
     else if (system) args.push('--system-prompt', system)
@@ -196,7 +200,10 @@ export function command(id: SubscriptionId, model: string, system: string, promp
     return {
       // --ignore-user-config: none of the user's MCP servers, plugins, profiles or base URL.
       args: ['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
-        ...CODEX_DISABLED.flatMap((f) => ['--disable', f]), '-c', `mcp_servers=${codexMcp(mcpUrl, vault?.url ?? null, servers)}`, '-c', 'web_search="disabled"',
+        ...CODEX_DISABLED.flatMap((f) => ['--disable', f]), '-c', `mcp_servers=${codexMcp(mcpUrl, vault?.url ?? null, servers)}`, 
+        // Codex would otherwise begin without a server that is still starting.
+        ...(servers.length ? ['-c', `mcp_optional_startup_grace_ms=${MCP_START_TIMEOUT_S * 1000}`] : []),
+        '-c', 'web_search="disabled"',
         // Through our proxy's Codex listener, as the app's Codex setting does for the user's own runs.
         ...(proxy ? ['-c', `openai_base_url=${JSON.stringify(proxy.openaiBaseUrl)}`] : []), ...pick,
         ...(effort ? ['-c', `model_reasoning_effort="${effort}"`] : []),
@@ -337,6 +344,8 @@ export interface AskOptions {
   vault?: VaultAccess | null
   /** MCP servers from the Tools tab, for Claude Code and Codex. */
   servers?: LocalServer[]
+  /** The user's rules for every answer; they go before the caller's instructions. */
+  rules?: string
   /** Reasoning level and other options from the API tab. */
   tuning?: ModelTuning
   model: string
@@ -354,7 +363,7 @@ export async function ask(id: SubscriptionId, o: AskOptions): Promise<Answer> {
   // An empty folder: the tool finds no project files or instructions of its own there (only the request's images).
   const cwd = await fs.mkdtemp(join(tmpdir(), OWN_FOLDER_PREFIX))
   const vault = id === 'gemini' ? null : o.vault ?? null
-  const system = [given, o.mcpUrl ? bridgeNote(cwd) : '', vault ? VAULT_NOTE : ''].filter(Boolean).join('\n\n')
+  const system = [o.rules ? `Rules of the user whose subscription answers this request:\n${o.rules}` : '', given, o.mcpUrl ? bridgeNote(cwd) : '', vault ? VAULT_NOTE : ''].filter(Boolean).join('\n\n')
   try {
     const files = images.map((image, i) => ({ ...image, file: join(cwd, `image-${i + 1}.${image.mediaType.split('/')[1]}`) }))
     if (id === 'codex') await Promise.all(files.map((f) => fs.writeFile(f.file, Buffer.from(f.data, 'base64'))))

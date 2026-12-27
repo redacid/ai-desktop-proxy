@@ -107,7 +107,7 @@ export interface CompressorInfo {
 
 export type CompressorAction = 'install' | 'setup' | 'start' | 'stop' | 'restart' | 'remove'
 
-export type ToolId = 'headroom' | 'rtk' | 'ponytail-claude' | 'ponytail-codex' | 'chisle-claude' | 'caveman-claude' | 'serena' | 'markitdown' | 'context7' | 'codebase-memory' | 'ccusage'
+export type ToolId = 'headroom' | 'rtk' | 'ponytail-claude' | 'ponytail-codex' | 'chisle-claude' | 'caveman-claude' | 'serena' | 'markitdown' | 'context7' | 'codebase-memory' | 'basic-memory' | 'ccusage'
 /** remove = one client's plugin; stop/start/uninstall = the whole tool on this machine. */
 export type ToolAction = 'install' | 'update' | 'connect-claude' | 'connect-codex' | 'disconnect-claude' | 'disconnect-codex' | 'remove'
   | 'stop' | 'start' | 'uninstall' | 'dashboard-start' | 'dashboard-stop'
@@ -303,6 +303,8 @@ export interface ApiSettings {
   logRequests: boolean
   /** The agents that answer API requests get the MCP servers connected on the Tools tab. */
   mcpTools: boolean
+  /** With mcpTools: they may also write notes to Basic Memory, not only read them. */
+  memoryWrite: boolean
   /**
    * Speech-to-text (POST /v1/audio/transcriptions) and text-to-speech (POST /v1/audio/speech), answered by the
    * local engine (Whisper for speech-to-text, whisper.ts; Piper for text-to-speech, piper.ts) or forwarded to VoiceStudioRed's OpenAI-compatible API.
@@ -414,6 +416,14 @@ export type VaultAgent = 'claude' | 'codex'
  */
 export type VaultAgentState = 'missing' | 'off' | 'on' | 'stale' | 'by-hand' | 'foreign' | 'unreadable'
 
+/** Rules for every project (integrations/rules.ts), and who gets them. */
+export interface RulesSettings { text: string; claude: boolean; codex: boolean; api: boolean }
+export interface RulesState extends RulesSettings {
+  /** Each client's file, with what is wrong with it. */
+  files: Record<'claude' | 'codex', { file: string; note: string | null }>
+}
+export interface RulesResult { ok: boolean; error?: string; state: RulesState }
+
 export const IPC = {
   getUpdate: 'update:get',
   updateAction: 'update:action',
@@ -441,6 +451,8 @@ export const IPC = {
   apiAction: 'api:action',
   apiChanged: 'api:changed',
   apiRequests: 'api:requests',
+  getRules: 'rules:get',
+  saveRules: 'rules:save',
   /** Server build only (web interface): a confirmation the main process waits for, and its answer. */
   confirmRequest: 'confirm:request',
   confirmAnswer: 'confirm:answer'
@@ -488,6 +500,8 @@ export interface Api {
   saveSettings(settings: UserSettings): Promise<ActionResult>
   getTools(): Promise<ToolInfo[]>
   checkTools(): Promise<ToolInfo[]>
+  getRules(): Promise<RulesState>
+  saveRules(rules: RulesSettings): Promise<RulesResult>
   toolAction(id: ToolId, action: ToolAction): Promise<ToolActionResult>
   onTools(listener: (tools: ToolInfo[]) => void): () => void
   onStatus(listener: (status: AppStatus) => void): () => void

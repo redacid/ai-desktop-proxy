@@ -19,6 +19,7 @@ import { HeadroomSettings } from './HeadroomSettings'
 import { RecentRequests } from './RecentRequests'
 import { Api } from './Api'
 import { RequestLog } from './RequestLog'
+import { Rules } from './Rules'
 import { Tools } from './Tools'
 import { ConfirmDialog } from './ConfirmDialog'
 
@@ -445,6 +446,7 @@ export function App(): React.JSX.Element {
       <div hidden={tab !== 'tools'}>
         <Tools disabled={busy || toolBusy || busyAction !== null} onBusy={setToolBusy} onLogStart={() => { setInstallLog([]) }}
           headroom={{ status: status.compressor, stats: status.stats }} />
+        <Rules />
       </div>
       <div hidden={tab !== 'api'}>
         <Api disabled={busy || toolBusy || busyAction !== null} onLogStart={() => { setInstallLog([]) }} />

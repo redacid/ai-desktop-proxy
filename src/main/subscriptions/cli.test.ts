@@ -174,10 +174,22 @@ describe('caller functions', () => {
     expect(command('codex', '', '', 'x', null, null, [], undefined, null, null, servers).args)
       .toContain('mcp_servers={context7={command="/bin/npx",args=["-y","x@1.0.0"],startup_timeout_sec=120,default_tools_approval_mode="approve"}}')
 
+    const some = [{ ...servers[0], tools: ['read'] }]
+    const limited = command('claude', '', '', 'x', null, null, [], undefined, null, null, some).args
+    expect(limited[limited.indexOf('--allowedTools') + 1]).toBe('mcp__context7__read')
+    expect(limited[limited.indexOf('--mcp-config') + 1]).not.toContain('tools')
+    expect(command('codex', '', '', 'x', null, null, [], undefined, null, null, some).args.join(' '))
+      .toMatch(/enabled_tools=\["read"\].* -c mcp_optional_startup_grace_ms=120000/)
+
     const program = await fakeTool(`const a = process.argv; console.log(JSON.stringify({ type: 'result', result: a[a.indexOf('--mcp-config') + 1] }))`)
     const proxy = { proxyUrl: 'http://127.0.0.1:8877', caFile: '/ca.pem', noProxyHosts: [], openaiBaseUrl: 'http://127.0.0.1:8878/v1', codexPort: 8878 }
     const { text } = await ask('claude', { program, env: { PATH: process.env.PATH }, proxy, model: '', messages: [{ role: 'user', content: 'hi' }], servers })
     expect(JSON.parse(text).mcpServers.context7.env).toEqual({ HTTPS_PROXY: '', https_proxy: '' })
+  })
+  it('puts the user\'s rules before the caller\'s instructions', async () => {
+    const program = await fakeTool(`const a = process.argv; console.log(JSON.stringify({ type: 'result', result: a[a.indexOf('--system-prompt') + 1] }))`)
+    const { text } = await ask('claude', { program, env: { PATH: process.env.PATH }, model: '', rules: '- One', messages: [{ role: 'system', content: 'caller' }, { role: 'user', content: 'hi' }] })
+    expect(text).toMatch(/- One\n\ncaller$/)
   })
   it('writes earlier calls and results into the transcript', () => {
     const { prompt } = transcript([

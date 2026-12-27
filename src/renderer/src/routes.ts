@@ -66,7 +66,8 @@ const TOOLS: { name: string; id: (c: ClientKey) => string; plugin: boolean; clie
   { name: 'Serena', id: () => 'serena', plugin: false, clients: ['claude', 'codex'] },
   { name: 'MarkItDown', id: () => 'markitdown', plugin: false, clients: ['claude', 'codex'] },
   { name: 'Context7', id: () => 'context7', plugin: false, clients: ['claude', 'codex'] },
-  { name: 'Codebase Memory', id: () => 'codebase-memory', plugin: false, clients: ['claude', 'codex'] }
+  { name: 'Codebase Memory', id: () => 'codebase-memory', plugin: false, clients: ['claude', 'codex'] },
+  { name: 'Basic Memory', id: () => 'basic-memory', plugin: false, clients: ['claude', 'codex'] }
 ]
 
 export interface ToolChip { name: string; active: boolean | null; title: string }

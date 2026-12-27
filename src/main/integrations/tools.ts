@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
+import type { LocalServer } from '../subscriptions/cli'
 import type { CompressorInfo, ToolAction, ToolId, ToolInfo, ToolStats } from '@shared/ipc'
 import { run, runStreaming, type Runner } from '../proxy/exec'
 import { which } from '../proxy/tools'
@@ -10,10 +11,10 @@ import { parse as parseToml } from 'smol-toml'
 import { writeJsonAtomic } from '../fsutil'
 import { HEADROOM_PACKAGE, HEADROOM_PYTHON } from '../compressors/headroom-service'
 
-const IDS: ToolId[] = ['headroom', 'rtk', 'ponytail-claude', 'ponytail-codex', 'chisle-claude', 'caveman-claude', 'serena', 'markitdown', 'context7', 'codebase-memory', 'ccusage']
+const IDS: ToolId[] = ['headroom', 'rtk', 'ponytail-claude', 'ponytail-codex', 'chisle-claude', 'caveman-claude', 'serena', 'markitdown', 'context7', 'codebase-memory', 'basic-memory', 'ccusage']
 const NAMES: Record<ToolId, string> = {
   headroom: 'headroom', rtk: 'RTK', 'ponytail-claude': 'Ponytail · Claude Code', 'ponytail-codex': 'Ponytail · Codex',
-  'chisle-claude': 'Chisle · Claude Code', 'caveman-claude': 'Caveman · Claude Code', serena: 'Serena', markitdown: 'MarkItDown', context7: 'Context7', 'codebase-memory': 'Codebase Memory', ccusage: 'ccusage'
+  'chisle-claude': 'Chisle · Claude Code', 'caveman-claude': 'Caveman · Claude Code', serena: 'Serena', markitdown: 'MarkItDown', context7: 'Context7', 'codebase-memory': 'Codebase Memory', 'basic-memory': 'Basic Memory', ccusage: 'ccusage'
 }
 export const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000
 const PRESENCE_INTERVAL_MS = 60_000
@@ -47,7 +48,9 @@ export function styleConflicts(tools: ToolInfo[], key: PluginKey): string[] {
 export const MCP_SERVERS = {
   serena: { pkg: 'serena-agent', uv: [], args: (codex: boolean) => ['serena', 'start-mcp-server', '--context', codex ? 'codex' : 'claude-code', '--project-from-cwd'] },
   // markitdown[all] 0.1.9 needs a beta that uv skips by default; allow pre-releases only where named.
-  markitdown: { pkg: 'markitdown-mcp', uv: ['--prerelease', 'if-necessary-or-explicit', '--with', 'azure-ai-contentunderstanding>=1.2.0b1'], args: () => ['markitdown-mcp'] }
+  markitdown: { pkg: 'markitdown-mcp', uv: ['--prerelease', 'if-necessary-or-explicit', '--with', 'azure-ai-contentunderstanding>=1.2.0b1'], args: () => ['markitdown-mcp'] },
+  // Its own instructions tell agents when to read and save notes, which are Markdown files in ~/basic-memory.
+  'basic-memory': { pkg: 'basic-memory', uv: [], args: () => ['basic-memory', 'mcp'] }
 } as const
 type McpKey = keyof typeof MCP_SERVERS
 /**
@@ -75,12 +78,15 @@ from markitdown_mcp.__main__ import main
 main()`
 type NpxKey = keyof typeof NPX_SERVERS
 const npxKey = (id: string): NpxKey | null => id === 'context7' || id === 'codebase-memory' ? id : null
-const mcpKey = (id: ToolId): McpKey | null => id === 'serena' || id === 'markitdown' ? id : null
+const mcpKey = (id: ToolId): McpKey | null => id in MCP_SERVERS ? id as McpKey : null
 const MCP_PYTHON = '3.13'
+const MEMORY_READ = ['bm_search', 'bm_read', 'bm_recent', 'bm_list', 'bm_find', 'bm_context', 'bm_project_list']
+/** Without bm_delete and bm_move: a request can add to the notes, not take them away. */
+const MEMORY_WRITE = ['bm_write', 'bm_edit']
 // PyPI versions incl. pre-releases (markitdown-mcp has only alphas); never anything an argument could abuse.
 const pypiVersion = (v: unknown): string | null => typeof v === 'string' && /^\d+(\.\d+)*([a-z]+\d+)?$/.test(v) ? v : null
 type UpdateKey = 'headroom' | 'rtk' | PluginKey | McpKey | NpxKey | 'ccusage'
-const UPDATE_KEYS: UpdateKey[] = ['headroom', 'rtk', 'ponytail', 'chisle', 'caveman', 'serena', 'markitdown', 'context7', 'codebase-memory', 'ccusage']
+const UPDATE_KEYS: UpdateKey[] = ['headroom', 'rtk', 'ponytail', 'chisle', 'caveman', 'serena', 'markitdown', 'context7', 'codebase-memory', 'basic-memory', 'ccusage']
 export const CCUSAGE_PKG = 'ccusage'
 // ccusage re-reads every client transcript (seconds of CPU), so its report is refreshed at most this often.
 export const CCUSAGE_INTERVAL_MS = 10 * 60 * 1000
@@ -388,7 +394,7 @@ export class ToolManager extends EventEmitter {
   }
 
   private async latest(key: UpdateKey): Promise<string> {
-    const mcp = key === 'serena' || key === 'markitdown' ? MCP_SERVERS[key] : null
+    const mcp = key in MCP_SERVERS ? MCP_SERVERS[key as McpKey] : null
     const url = key === 'headroom' ? 'https://pypi.org/pypi/headroom-ai/json'
       : key === 'rtk' ? 'https://api.github.com/repos/rtk-ai/rtk/releases/latest'
       : mcp ? `https://pypi.org/pypi/${mcp.pkg}/json`
@@ -521,16 +527,22 @@ export class ToolManager extends EventEmitter {
   /**
    * The MCP servers the user connected to this client here, as an API request may run them: only the app's own
    * registrations, from its pinned packages. Without file access for MarkItDown and with Codebase Memory's
-   * read-only tools; without Serena, which edits the project folder a client runs in and a request has none.
+   * read-only tools; Basic Memory only reads unless `memoryWrite`, as text a request brings in could otherwise
+   * reach every later session; without Serena, which edits the project folder a client runs in and a request has none.
    */
-  async apiServers(client: 'claude' | 'codex'): Promise<{ name: string; command: string; args: string[] }[]> {
-    const servers = []
-    for (const id of ['markitdown', 'context7', 'codebase-memory'] as const) {
+  async apiServers(client: 'claude' | 'codex', memoryWrite = false): Promise<LocalServer[]> {
+    const servers: LocalServer[] = []
+    for (const id of ['markitdown', 'context7', 'codebase-memory', 'basic-memory'] as const) {
       const entry = (await this.mcpEntries(id))[client]
       const npx = npxKey(id)
-      const version = npx ? npxPin(entry, NPX_SERVERS[npx].pkg) : mcpPin(entry, MCP_SERVERS.markitdown.pkg)
+      const version = npx ? npxPin(entry, NPX_SERVERS[npx].pkg) : mcpPin(entry, MCP_SERVERS[id as McpKey].pkg)
       const command = version && await this.find(npx ? 'npx' : 'uvx')
       if (!command) continue
+      if (id === 'basic-memory') {
+        servers.push({ name: id, command, args: ['--python', MCP_PYTHON, '--from', `basic-memory==${version}`, 'basic-memory', 'mcp'],
+          tools: [...MEMORY_READ, ...(memoryWrite ? MEMORY_WRITE : [])] })
+        continue
+      }
       const { pkg, uv } = MCP_SERVERS.markitdown
       servers.push({ name: id, command, args: npx
         ? ['-y', `${NPX_SERVERS[npx].pkg}@${version}`, ...(npx === 'codebase-memory' ? ['--tool-profile=analysis'] : [])]
@@ -781,7 +793,7 @@ export class ToolManager extends EventEmitter {
       if (action === 'uninstall' && !npx) {
         const uv = await this.find('uv')
         if (uv) plan.commands.push({ cmd: uv, args: ['cache', 'clean', MCP_SERVERS[mcp as McpKey].pkg] })
-        notes.unshift(`Removes ${info.name} from every client and clears its packages from the uv cache.`)
+        notes.unshift(`Removes ${info.name} from every client and clears its packages from the uv cache.${info.id === 'basic-memory' ? ' Your notes in ~/basic-memory stay.' : ''}`)
       } else notes.unshift(`Removes the ${info.name} registration from every client; nothing is deleted.`)
     } else throw new Error(`${info.name} is managed on its own card`)
     if (!plan.commands.length && !(info.id === 'rtk' && action === 'uninstall')) throw new Error(`Nothing to ${action}: ${info.name} is not active in any client`)

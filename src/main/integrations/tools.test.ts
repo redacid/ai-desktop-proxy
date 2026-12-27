@@ -8,7 +8,7 @@ import type { CompressorInfo } from '@shared/ipc'
 import { approveToolAction, binaryVersion, dashboardCandidates, extractRtk, newerVersion, officialSource, mcpPin, npxPin, styleConflicts, parseCcusage, parseChisleStats, parsePonytailBand, parsePonytailGain, parseRtkGain, rtkConnected, pluginInfo, releaseVersion, rtkUrls, ToolManager, UPDATE_INTERVAL_MS } from './tools'
 
 // headroom, RTK, Ponytail, Chisle, Caveman, Serena, MarkItDown, Context7, Codebase Memory, ccusage.
-const UPDATE_SOURCES = 10
+const UPDATE_SOURCES = 11
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true }))) })
 
@@ -636,15 +636,21 @@ describe('MCP servers for API requests', () => {
       markitdown: { command: '/fake/uvx', args: ['--from', 'markitdown-mcp==0.0.1a9', 'markitdown-mcp'], env: { SECRET: 'x' } },
       context7: { command: 'my-own-context7', args: [] },
       'codebase-memory': { command: '/fake/npx', args: ['-y', 'codebase-memory-mcp@0.13.0'] },
+      'basic-memory': { command: '/fake/uvx', args: ['--from', 'basic-memory==1.1.0', 'basic-memory', 'mcp'] },
       serena: { command: '/fake/uvx', args: ['--from', 'serena-agent==1.0.0', 'serena'] }
     } }))
     const manager = new ToolManager({ ...f.deps, claudeConfig })
     const servers = await manager.apiServers('claude')
-    expect(servers.map((s) => s.name)).toEqual(['markitdown', 'codebase-memory'])
+    expect(servers.map((s) => s.name)).toEqual(['markitdown', 'codebase-memory', 'basic-memory'])
     expect(servers[0].args).toContain('markitdown-mcp==0.0.1a9')
     expect(servers[0].args.at(-1)).toContain('startswith(("http:", "https:", "data:"))')
     expect(JSON.stringify(servers)).not.toContain('SECRET')
     expect(servers[1].args).toEqual(['-y', 'codebase-memory-mcp@0.13.0', '--tool-profile=analysis'])
+    expect(servers[2].tools).toContain('bm_read')
+    expect(servers[2].tools).not.toContain('bm_write')
+    const writing = (await manager.apiServers('claude', true))[2].tools
+    expect(writing).toContain('bm_write')
+    expect(writing).not.toContain('bm_delete')
     expect(await manager.apiServers('codex')).toEqual([])
   })
   it('offers and checks only the tools it was given', async () => {
