@@ -88,8 +88,8 @@ export function RequestLog({ disabled }: { disabled: boolean }): React.JSX.Eleme
     setSaving(true)
     setError(null)
     try {
-      const { enabled, port, sources, tuning, jetbrains, mcpTools, transcription } = api
-      const result = await window.api.saveApi({ enabled, port, sources, tuning, jetbrains, logRequests: next, mcpTools, transcription })
+      const { enabled, port, sources, tuning, jetbrains, mcpTools, memory, transcription } = api
+      const result = await window.api.saveApi({ enabled, port, sources, tuning, jetbrains, logRequests: next, mcpTools, memory, transcription })
       setApi(result.state)
       if (result.error) setError(result.error)
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) }

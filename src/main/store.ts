@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs'
-import { NO_TUNING, type HeadroomOptions, type LoginSource, type ModelTuning, type SubscriptionId, type ApiSettings } from '@shared/ipc'
+import { NO_TUNING, type RulesSettings, type HeadroomOptions, type LoginSource, type ModelTuning, type SubscriptionId, type ApiSettings } from '@shared/ipc'
 import type { AppliedRecord } from './clients/types'
 import { DEFAULT_HEADROOM_OPTIONS, normalizeHeadroomOptions } from './compressors/headroom-options'
 import { writeJsonAtomic } from './fsutil'
@@ -25,6 +25,8 @@ export interface ApiPrefs {
   logRequests: boolean
   /** API requests may use the MCP servers connected on the Tools tab. */
   mcpTools: boolean
+  /** What they may do with Basic Memory's notes. */
+  memory: ApiSettings['memory']
   /** Local speech-to-text for /v1/audio/transcriptions (subscriptions/whisper.ts). */
   transcription: ApiSettings['transcription']
   /** The agents' vault set up on the API tab; `secret` is encrypted with the system keyring (subscriptions/vault-manager.ts). */
@@ -46,6 +48,8 @@ export interface Settings {
   checkIntervalSec: number
   clients: Record<string, ClientPrefs>
   api: ApiPrefs
+  /** Rules for every project (integrations/rules.ts). */
+  rules: RulesSettings
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -57,12 +61,14 @@ export const DEFAULT_SETTINGS: Settings = {
   autoRepair: true,
   checkIntervalSec: 60,
   clients: {},
+  rules: { text: '', claude: false, codex: false, api: false },
   api: {
     enabled: false, port: DEFAULT_API_PORT, key: '', sources: { claude: 'existing', codex: 'existing', gemini: 'existing' },
     tuning: { claude: { ...NO_TUNING }, codex: { ...NO_TUNING }, gemini: { ...NO_TUNING } },
     jetbrains: false,
     logRequests: false,
     mcpTools: false,
+    memory: 'off',
     transcription: { enabled: false, engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voice: '', voicestudio: { url: 'http://127.0.0.1:3900', key: '' } },
     vault: { enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false, apiRequests: false }
   }
@@ -88,7 +94,7 @@ export class AppStore {
         vault: { ...defaults.api.vault, ...(raw.api?.vault ?? {}) },
         transcription: { ...defaults.api.transcription, ...(raw.api?.transcription ?? {}),
           voicestudio: { ...defaults.api.transcription.voicestudio, ...(raw.api?.transcription?.voicestudio ?? {}) } } }
-      this.data = { ...defaults, ...rest, headroom, clients: { ...(raw.clients ?? {}) }, api }
+      this.data = { ...defaults, ...rest, rules: { ...defaults.rules, ...(raw.rules ?? {}) }, headroom, clients: { ...(raw.clients ?? {}) }, api }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
         console.error(`ignoring unreadable ${this.path}:`, err)

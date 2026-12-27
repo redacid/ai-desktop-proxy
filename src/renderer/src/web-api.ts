@@ -63,6 +63,8 @@ export const webApi: Api = {
   getSettings: call(IPC.getSettings),
   saveSettings: call(IPC.saveSettings),
   getTools: call(IPC.getTools),
+  getRules: call(IPC.getRules),
+  saveRules: call(IPC.saveRules),
   checkTools: call(IPC.checkTools),
   toolAction: call(IPC.toolAction),
   onTools: (l) => on(IPC.toolsChanged, l as Listener),

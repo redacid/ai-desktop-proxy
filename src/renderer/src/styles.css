@@ -309,7 +309,9 @@ button.danger { color: var(--down); border-color: color-mix(in srgb, var(--down)
 .tuning label { display: flex; gap: 6px; align-items: center; }
 .tuning .detail { flex-basis: 100%; margin: 4px 0; }
 .card.api .health::first-letter { text-transform: none; }
-.card.vault .check { display: block; margin: 4px 0; }
+.card.rules { margin-top: 12px; }
+.card.rules textarea { width: 100%; box-sizing: border-box; margin: 10px 0 6px; padding: 8px; resize: vertical; font: 13px/1.5 ui-monospace, monospace; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 6px; }
+.card.vault .check, .card.rules .check, .card.mcp-tools .check { display: block; margin: 4px 0; }
 
 /* Server build: confirmations in the browser instead of native dialogs. */
 dialog.confirm { max-width: 560px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); box-shadow: var(--shadow); padding: 20px 22px; }

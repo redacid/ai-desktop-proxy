@@ -34,6 +34,7 @@ proxy and headroom work without them, and a missing tool never turns the app's s
 | [MarkItDown](https://github.com/microsoft/markitdown) | MCP server that converts documents (PDF, Office, HTML…) to Markdown | both |
 | [Context7](https://context7.com) | MCP server with current library documentation | both |
 | [Codebase Memory](https://github.com/DeusData/codebase-memory-mcp) | MCP server that indexes code into a local graph the agent queries instead of re-reading files | both |
+| [Basic Memory](https://github.com/basicmachines-co/basic-memory) | MCP server that keeps what agents learn between sessions as notes in `~/basic-memory` | both |
 | [ccusage](https://github.com/ryoppippi/ccusage) | Reads client logs and reports real token use and cost | — |
 
 ### headroom
@@ -103,6 +104,39 @@ it in the background at most every 10 minutes (each run re-reads all logs for a 
 tokens for the last 14 days, cache reads and today's cost. These numbers are what you spent, not what the other tools
 saved: compare days before and after turning a tool on.
 
+### Basic Memory
+
+Agents save decisions, plans and facts as Markdown notes and look them up in later sessions. Claude Code and Codex share
+the notes when both are connected. Claude Code saves on its own; Codex needs a rule for it: press **Add rule for
+Basic Memory** on the [Shared rules](#shared-rules) card, then **Save**. You can also ask: "Remember this" or "What
+do you know about this project?" The notes are plain files in `~/basic-memory`: read, correct or delete them as you like. Its
+index and settings are in `~/.basic-memory`.
+
+- Rules that must always apply belong in [Shared rules](#shared-rules): an agent may not look up a note.
+- Keep passwords and keys out of the notes; the [agents' vault](agent-vault.md) is for them.
+- **Remove from system** leaves the notes in place.
+
+## Shared rules
+
+The **Shared rules** card below the tools holds rules agents follow in every project, for example the language to
+answer in or when to commit. Write them once, tick who gets them and press **Save**; then restart agent sessions.
+
+| Tick | Where the rules go |
+|---|---|
+| Claude Code | `~/.claude/CLAUDE.md` |
+| Codex | `~/.codex/AGENTS.md` |
+| Answers to API requests | Sent with each request that Claude Code, Codex or Gemini CLI answers, before the program's own instructions |
+
+- The app changes only its own marked block in these files and keeps a copy of the file from before its first change
+  (`.ai-desktop-proxy.bak`). Edit the rules on the card: changes inside the block are replaced when you save.
+- Unticking a client removes the block; the text stays on the card.
+- Codex reads its file in API requests too, when it answers with that login. Codex ignores the file while an `AGENTS.override.md`
+  is next to it; the card then says so.
+- Requests passed straight to Anthropic do not get the rules.
+- Every session carries the rules, so keep them short (at most 16,000 characters). They are instructions, not a
+  lock: block what must never happen with the client's permissions.
+- Rules for one project belong in its own `AGENTS.md` or `CLAUDE.md`.
+
 ## MCP servers for API requests
 
 Programs that use the app's [API](api.md), such as n8n, normally get no MCP servers. Turn on **MCP servers for API
@@ -114,11 +148,14 @@ program needs no setting. The switch is off at first.
 | Context7 | Everything |
 | MarkItDown | Convert web addresses and `data:` content. Files on this machine cannot be opened |
 | Codebase Memory | Search and read the projects already indexed. It cannot index, change or delete them (desktop only) |
+| Basic Memory | Nothing until you choose more under the switch: **Read the notes**, or **Read and add notes**. A request can never replace, delete or move them |
 | Serena | Not available: it works in a project folder, and a request has none |
 
 - Whoever has the API key can use these servers. MarkItDown opens any web address this machine reaches, also inside
   your network or cluster.
 - Servers **set up elsewhere** are not passed on, nor are they given to Gemini or to requests passed straight to Anthropic.
+- Basic Memory holds what your own sessions saved, so it has a setting of its own. With **Read and add notes**, text a
+  request brings in, such as an e-mail, can end up in the notes and mislead later sessions.
 - The servers start with each request, so answers come a little later. The first request after connecting one also downloads it.
 - The program does not see or approve these calls.
 
@@ -127,7 +164,7 @@ program needs no setting. The switch is off at first.
 | Tool | Stop (keeps it installed) | Remove from system |
 |---|---|---|
 | RTK | Disconnects RTK from every client | Stop, then delete the app's RTK binary and its `~/.local/bin/rtk` link. RTK installed elsewhere is refused. Savings history stays |
-| Serena, MarkItDown | Removes the app's registration from every client | Stop, then clear the cached download |
+| Serena, MarkItDown, Basic Memory | Removes the app's registration from every client | Stop, then clear the cached download |
 | Context7, Codebase Memory | Removes the app's registration from every client | — |
 | Ponytail, Chisle, Caveman | Disables the plugin in Claude Code | Uninstall from every client, then remove the official marketplace. A marketplace of the same name from another source stays |
 

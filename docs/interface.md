@@ -52,6 +52,7 @@ Message logging is optional because it retains prompts, code and responses. Read
 |---|---|
 | Tool name and ↗ | Hover a card for its purpose; ↗ opens its official project page |
 | Version badge / Update to … | Installed version and an explicitly approved update when a newer release exists |
+| Shared rules | [Rules for every project](tools.md#shared-rules), kept for Claude Code, Codex and API requests |
 | Claude Code / Codex switch | Connects the tool to that client; switches may install/uninstall a plugin or add/remove an MCP registration |
 | set up elsewhere | A configuration the app does not manage; its switch is locked |
 | Open dashboard ↗ | Opens the tool's own local web UI while it answers |

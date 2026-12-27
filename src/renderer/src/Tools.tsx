@@ -15,6 +15,8 @@ const ABOUT: Record<string, { what: string; url: string }> = {
     what: 'Reads Claude Code and Codex logs and reports real token use and cost per day, so you can see whether the other tools actually lower the bill.' },
   'codebase-memory': { url: 'https://github.com/DeusData/codebase-memory-mcp',
     what: 'MCP server that indexes the codebase into a local knowledge graph (code, config, infrastructure), so the agent can query call paths and impact instead of re-reading files.' },
+  'basic-memory': { url: 'https://github.com/basicmachines-co/basic-memory',
+    what: 'MCP server that keeps what agents learn between sessions as Markdown notes in ~/basic-memory, shared by Claude Code and Codex. You can read and edit the notes.' },
   markitdown: { url: 'https://github.com/microsoft/markitdown',
     what: 'MCP server from Microsoft that converts PDF, Word, Excel, PowerPoint, HTML and more into Markdown the agent can read.' },
   Ponytail: { url: 'https://github.com/DietrichGebert/ponytail',
@@ -233,7 +235,7 @@ export function Tools({ disabled, onBusy, onLogStart, headroom }: {
       {error && <p className="error-inline" role="alert">{error}</p>}
       {!tools.length && <p className="detail">Checking tools…</p>}
       <div className="tool-grid">
-        {tools.filter((t) => ['headroom', 'rtk', 'serena', 'markitdown', 'context7', 'codebase-memory', 'ccusage'].includes(t.id)).map((tool) => (
+        {tools.filter((t) => ['headroom', 'rtk', 'serena', 'markitdown', 'context7', 'codebase-memory', 'basic-memory', 'ccusage'].includes(t.id)).map((tool) => (
           <article className="tool" key={tool.id} title={ABOUT[tool.id]?.what}>
             <div className="client-main">
               <Title name={tool.name} about={ABOUT[tool.id]} />

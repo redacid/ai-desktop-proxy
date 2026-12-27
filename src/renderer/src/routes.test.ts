@@ -43,8 +43,8 @@ describe('clientTools', () => {
   ]
   it('marks what is active in each client', () => {
     const chips = (c: 'claude' | 'codex'): Record<string, boolean | null> => Object.fromEntries(clientTools(tools, c).map((t) => [t.name, t.active]))
-    expect(chips('claude')).toEqual({ RTK: true, Ponytail: true, Chisle: false, Caveman: null, Serena: true, MarkItDown: null, Context7: true, 'Codebase Memory': null })
-    expect(chips('codex')).toEqual({ RTK: false, Ponytail: false, Serena: false, MarkItDown: null, Context7: true, 'Codebase Memory': null })
+    expect(chips('claude')).toEqual({ RTK: true, Ponytail: true, Chisle: false, Caveman: null, Serena: true, MarkItDown: null, Context7: true, 'Codebase Memory': null, 'Basic Memory': null })
+    expect(chips('codex')).toEqual({ RTK: false, Ponytail: false, Serena: false, MarkItDown: null, Context7: true, 'Codebase Memory': null, 'Basic Memory': null })
     expect(clientTools(tools, 'codex').find((t) => t.name === 'Ponytail')?.title).toBe('Ponytail: installed, disabled')
   })
 })
