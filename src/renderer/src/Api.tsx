@@ -343,8 +343,8 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
     setBusy(true)
     setError(null)
     try {
-      const { enabled, sources, tuning, jetbrains, logRequests, mcpTools, memoryWrite, transcription } = state
-      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, logRequests, mcpTools, memoryWrite, transcription, ...patch })
+      const { enabled, sources, tuning, jetbrains, logRequests, mcpTools, memory, transcription } = state
+      const result = await window.api.saveApi({ enabled, port: Number(port), sources, tuning, jetbrains, logRequests, mcpTools, memory, transcription, ...patch })
       setState(result.state)
       setPort(String(result.state.port))
       if (result.error) setError(result.error)
@@ -541,12 +541,19 @@ export function Api({ disabled, onLogStart }: { disabled: boolean; onLogStart: (
         <span> Give API requests the MCP servers connected on the Tools tab (Claude and Codex)</span>
       </label>
       {state.mcpTools && (
-        <label className="check">
-          <input type="checkbox" checked={state.memoryWrite} disabled={busy} onChange={(e) => void save({ memoryWrite: e.target.checked })} />
-          <span> …and let them write to Basic Memory, not only read it</span>
+        <label className="check">Basic Memory{' '}
+          <select value={state.memory} disabled={busy} onChange={(e) => void save({ memory: e.target.value as ApiSettings['memory'] })}>
+            <option value="off">Off</option>
+            <option value="read">Read the notes</option>
+            <option value="write">Read and add notes</option>
+          </select>
         </label>
       )}
-      <p className="detail small">MarkItDown, Context7, Codebase Memory and Basic Memory, each for the client it is connected to. Whoever has the API key can then open web
+      {state.mcpTools && state.memory !== 'off' && (
+        <p className="detail small">Whoever has the API key can read every note, also those you save in your own sessions.{state.memory === 'write'
+          && ' Text a request brings in, such as an e-mail, can end up in the notes and mislead later sessions.'}</p>
+      )}
+      <p className="detail small">MarkItDown, Context7 and Codebase Memory, each for the client it is connected to. Whoever has the API key can then open web
         addresses this machine reaches and read the code Codebase Memory has indexed. Answers start a little later.</p>
     </section>
     <VaultCard vault={state.vault} apiOn={state.listening} locked={locked} act={act} />

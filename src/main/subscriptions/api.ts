@@ -31,7 +31,7 @@ export function validateApiSettings(s: ApiSettings, taken: { port: number; what:
   if (!Number.isInteger(s.port) || s.port < 1024 || s.port > 65535) return 'API port must be a whole number from 1024 to 65535'
   if (typeof s.jetbrains !== 'boolean') return 'invalid JetBrains agents setting'
   if (typeof s.logRequests !== 'boolean') return 'invalid request log setting'
-  if (typeof s.mcpTools !== 'boolean' || typeof s.memoryWrite !== 'boolean') return 'invalid MCP servers setting'
+  if (typeof s.mcpTools !== 'boolean' || !['off', 'read', 'write'].includes(s.memory)) return 'invalid MCP servers setting'
   const t = s.transcription
   if (typeof t?.enabled !== 'boolean' || !WHISPER_MODELS.includes(t.model) || !WHISPER_DEVICES.includes(t.device)
     || !Number.isInteger(t.threads) || t.threads < 0 || t.threads > 1024 || typeof t.language !== 'string' || !/^([a-z]{2,3})?$/.test(t.language)
@@ -264,7 +264,7 @@ export class SubscriptionApi extends EventEmitter {
       const { model, effort, verbosity, fast } = settings.tuning[id]
       return [id, { model, effort, verbosity, fast }]
     })) as Record<SubscriptionId, ModelTuning>
-    await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning, jetbrains: settings.jetbrains, logRequests: settings.logRequests, mcpTools: settings.mcpTools, memoryWrite: settings.memoryWrite,
+    await this.deps.save({ ...prefs, enabled: settings.enabled, port: settings.port, sources, tuning, jetbrains: settings.jetbrains, logRequests: settings.logRequests, mcpTools: settings.mcpTools, memory: settings.memory,
       transcription: (({ enabled, engine, model, device, threads, language, voice, voicestudio }) => ({
         enabled, engine, model, device, threads, language, voice, voicestudio: { url: voicestudio.url.trim(), key: voicestudio.key }
       }))(settings.transcription) })

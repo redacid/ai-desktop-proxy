@@ -25,8 +25,8 @@ export interface ApiPrefs {
   logRequests: boolean
   /** API requests may use the MCP servers connected on the Tools tab. */
   mcpTools: boolean
-  /** They may also write to Basic Memory. */
-  memoryWrite: boolean
+  /** What they may do with Basic Memory's notes. */
+  memory: ApiSettings['memory']
   /** Local speech-to-text for /v1/audio/transcriptions (subscriptions/whisper.ts). */
   transcription: ApiSettings['transcription']
   /** The agents' vault set up on the API tab; `secret` is encrypted with the system keyring (subscriptions/vault-manager.ts). */
@@ -68,7 +68,7 @@ export const DEFAULT_SETTINGS: Settings = {
     jetbrains: false,
     logRequests: false,
     mcpTools: false,
-    memoryWrite: false,
+    memory: 'off',
     transcription: { enabled: false, engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voice: '', voicestudio: { url: 'http://127.0.0.1:3900', key: '' } },
     vault: { enabled: false, url: '', clientId: '', secret: '', key: '', write: false, autoApprove: false, apiRequests: false }
   }

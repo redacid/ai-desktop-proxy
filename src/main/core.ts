@@ -156,7 +156,7 @@ export class Core extends EventEmitter {
       onChange: () => this.subscriptionApi.emit('change')
     })
     this.subscriptionApi = new SubscriptionApi({
-      mcpServers: async (id) => id === 'gemini' ? [] : await this.tools?.apiServers(id, store.settings.api.memoryWrite) ?? [],
+      mcpServers: async (id) => id === 'gemini' ? [] : await this.tools?.apiServers(id, store.settings.api.memory) ?? [],
       rules: (id, codexHome) => this.rules.forApi(id, codexHome),
       vault: this.vault,
       prefs: () => store.settings.api,

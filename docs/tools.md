@@ -148,12 +148,14 @@ program needs no setting. The switch is off at first.
 | Context7 | Everything |
 | MarkItDown | Convert web addresses and `data:` content. Files on this machine cannot be opened |
 | Codebase Memory | Search and read the projects already indexed. It cannot index, change or delete them (desktop only) |
-| Basic Memory | Search and read the notes. Write and edit them only with **…and let them write to Basic Memory**; never delete or move them |
+| Basic Memory | Nothing until you choose more under the switch: **Read the notes**, or **Read and add notes**. A request can never replace, delete or move them |
 | Serena | Not available: it works in a project folder, and a request has none |
 
 - Whoever has the API key can use these servers. MarkItDown opens any web address this machine reaches, also inside
   your network or cluster.
 - Servers **set up elsewhere** are not passed on, nor are they given to Gemini or to requests passed straight to Anthropic.
+- Basic Memory holds what your own sessions saved, so it has a setting of its own. With **Read and add notes**, text a
+  request brings in, such as an e-mail, can end up in the notes and mislead later sessions.
 - The servers start with each request, so answers come a little later. The first request after connecting one also downloads it.
 - The program does not see or approve these calls.
 

@@ -640,7 +640,7 @@ describe('MCP servers for API requests', () => {
       serena: { command: '/fake/uvx', args: ['--from', 'serena-agent==1.0.0', 'serena'] }
     } }))
     const manager = new ToolManager({ ...f.deps, claudeConfig })
-    const servers = await manager.apiServers('claude')
+    const servers = await manager.apiServers('claude', 'read')
     expect(servers.map((s) => s.name)).toEqual(['markitdown', 'codebase-memory', 'basic-memory'])
     expect(servers[0].args).toContain('markitdown-mcp==0.0.1a9')
     expect(servers[0].args.at(-1)).toContain('startswith(("http:", "https:", "data:"))')
@@ -648,7 +648,8 @@ describe('MCP servers for API requests', () => {
     expect(servers[1].args).toEqual(['-y', 'codebase-memory-mcp@0.13.0', '--tool-profile=analysis'])
     expect(servers[2].tools).toContain('bm_read')
     expect(servers[2].tools).not.toContain('bm_write')
-    const writing = (await manager.apiServers('claude', true))[2].tools
+    const writing = (await manager.apiServers('claude', 'write'))[2].tools
+    expect((await manager.apiServers('claude')).map((s) => s.name)).not.toContain('basic-memory')
     expect(writing).toContain('bm_write')
     expect(writing).not.toContain('bm_delete')
     expect(await manager.apiServers('codex')).toEqual([])

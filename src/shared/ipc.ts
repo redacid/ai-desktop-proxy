@@ -292,6 +292,8 @@ export const EFFORTS: Record<SubscriptionId, string[]> = {
 export const VERBOSITY = ['low', 'medium', 'high']
 export const NO_TUNING: ModelTuning = { model: '', effort: '', verbosity: '', fast: false }
 
+export type MemoryAccess = 'off' | 'read' | 'write'
+
 export interface ApiSettings {
   enabled: boolean
   port: number
@@ -303,8 +305,8 @@ export interface ApiSettings {
   logRequests: boolean
   /** The agents that answer API requests get the MCP servers connected on the Tools tab. */
   mcpTools: boolean
-  /** With mcpTools: they may also write notes to Basic Memory, not only read them. */
-  memoryWrite: boolean
+  /** With mcpTools: what they may do with the notes in Basic Memory; `write` adds notes and text, and never erases. */
+  memory: MemoryAccess
   /**
    * Speech-to-text (POST /v1/audio/transcriptions) and text-to-speech (POST /v1/audio/speech), answered by the
    * local engine (Whisper for speech-to-text, whisper.ts; Piper for text-to-speech, piper.ts) or forwarded to VoiceStudioRed's OpenAI-compatible API.

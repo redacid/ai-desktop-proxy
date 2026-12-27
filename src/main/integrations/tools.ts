@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 import type { LocalServer } from '../subscriptions/cli'
-import type { CompressorInfo, ToolAction, ToolId, ToolInfo, ToolStats } from '@shared/ipc'
+import type { ApiSettings, CompressorInfo, ToolAction, ToolId, ToolInfo, ToolStats } from '@shared/ipc'
 import { run, runStreaming, type Runner } from '../proxy/exec'
 import { which } from '../proxy/tools'
 import { parse as parseToml } from 'smol-toml'
@@ -76,12 +76,30 @@ def web_only(self, uri, *args, **kwargs):
 MarkItDown.convert_uri = web_only
 from markitdown_mcp.__main__ import main
 main()`
+/** Runs Basic Memory so that API requests can add to the notes but not replace or erase what is there. */
+const MEMORY_ADD_ONLY = `from fastmcp.exceptions import ToolError
+from fastmcp.server.middleware import Middleware
+from basic_memory.mcp.server import mcp
+class AddOnly(Middleware):
+    async def on_call_tool(self, context, call_next):
+        name, args = context.message.name, context.message.arguments or {}
+        if name in ("bm_delete", "bm_move", "bm_project_create"):
+            raise ToolError("Not available here")
+        if name == "bm_write":
+            if args.get("overwrite") or args.get("expected_checksum"):
+                raise ToolError("Existing notes cannot be replaced here; add to them with bm_edit append")
+            context.message.arguments = {**args, "overwrite": False}
+        if name == "bm_edit" and not any(args.get("command") == c for c in ("append", "prepend", "insert_before_section", "insert_after_section")):
+            raise ToolError("Only append, prepend, insert_before_section and insert_after_section are available here")
+        return await call_next(context)
+mcp.add_middleware(AddOnly())
+from basic_memory.cli.main import app
+app()`
 type NpxKey = keyof typeof NPX_SERVERS
 const npxKey = (id: string): NpxKey | null => id === 'context7' || id === 'codebase-memory' ? id : null
 const mcpKey = (id: ToolId): McpKey | null => id in MCP_SERVERS ? id as McpKey : null
 const MCP_PYTHON = '3.13'
 const MEMORY_READ = ['bm_search', 'bm_read', 'bm_recent', 'bm_list', 'bm_find', 'bm_context', 'bm_project_list']
-/** Without bm_delete and bm_move: a request can add to the notes, not take them away. */
 const MEMORY_WRITE = ['bm_write', 'bm_edit']
 // PyPI versions incl. pre-releases (markitdown-mcp has only alphas); never anything an argument could abuse.
 const pypiVersion = (v: unknown): string | null => typeof v === 'string' && /^\d+(\.\d+)*([a-z]+\d+)?$/.test(v) ? v : null
@@ -527,10 +545,10 @@ export class ToolManager extends EventEmitter {
   /**
    * The MCP servers the user connected to this client here, as an API request may run them: only the app's own
    * registrations, from its pinned packages. Without file access for MarkItDown and with Codebase Memory's
-   * read-only tools; Basic Memory only reads unless `memoryWrite`, as text a request brings in could otherwise
-   * reach every later session; without Serena, which edits the project folder a client runs in and a request has none.
+   * read-only tools; Basic Memory only as far as `memory` allows, as its notes hold what
+   * the user's own sessions saved, and text a request brings in could reach every later one; without Serena, which edits the project folder a client runs in and a request has none.
    */
-  async apiServers(client: 'claude' | 'codex', memoryWrite = false): Promise<LocalServer[]> {
+  async apiServers(client: 'claude' | 'codex', memory: ApiSettings['memory'] = 'off'): Promise<LocalServer[]> {
     const servers: LocalServer[] = []
     for (const id of ['markitdown', 'context7', 'codebase-memory', 'basic-memory'] as const) {
       const entry = (await this.mcpEntries(id))[client]
@@ -539,8 +557,9 @@ export class ToolManager extends EventEmitter {
       const command = version && await this.find(npx ? 'npx' : 'uvx')
       if (!command) continue
       if (id === 'basic-memory') {
-        servers.push({ name: id, command, args: ['--python', MCP_PYTHON, '--from', `basic-memory==${version}`, 'basic-memory', 'mcp'],
-          tools: [...MEMORY_READ, ...(memoryWrite ? MEMORY_WRITE : [])] })
+        if (memory === 'off') continue
+        servers.push({ name: id, command, args: ['--python', MCP_PYTHON, '--from', `basic-memory==${version}`, 'python', '-c', MEMORY_ADD_ONLY, 'mcp'],
+          tools: [...MEMORY_READ, ...(memory === 'write' ? MEMORY_WRITE : [])] })
         continue
       }
       const { pkg, uv } = MCP_SERVERS.markitdown
