@@ -77,26 +77,14 @@ export interface CompressorStats {
   messagesLogged: boolean | null
 }
 
-/** What serves the proxy ports: mitmdump as a systemd user service, or the app itself. */
-export type ProxyEngine = 'mitmproxy' | 'builtin'
-
 export interface ProxyInfo {
-  engine: ProxyEngine
-  /** Why the built-in proxy did not start. */
+  /** Why the proxy did not start. */
   failure: string | null
   port: number
   codexPort: number
-  mitmdump: string | null // path, or null when mitmproxy is not installed
-  uv: string | null
-  /** current = written by this app version; legacy = an older unit (claude-desktop-proxy.service, from before the rename or cdp.sh); outdated = settings or app changed */
-  unit: 'missing' | 'legacy' | 'outdated' | 'current'
-  active: boolean
+  /** Our proxy listens on `port`; another program there does not count. */
   listening: boolean
   codexListening: boolean
-  /** Process listening on the port, when it can be identified. */
-  owner: { pid: number; name: string } | null
-  /** owner is our service's main process */
-  ours: boolean
   caExists: boolean
 }
 
@@ -202,7 +190,6 @@ export interface HeadroomOptions {
 }
 
 export interface UserSettings {
-  proxyEngine: ProxyEngine
   proxyPort: number
   /** Reverse listener for clients that only take a base URL (Codex). */
   codexPort: number
@@ -213,7 +200,7 @@ export interface UserSettings {
   autostart: boolean
 }
 
-export type ProxyAction = 'install' | 'setup' | 'start' | 'stop' | 'restart' | 'remove'
+export type ProxyAction = 'start' | 'stop' | 'restart'
 
 export interface AppStatus {
   overall: Health
@@ -339,10 +326,9 @@ export type WhisperModel = 'tiny' | 'base' | 'small' | 'medium' | 'large-v3' | '
 
 export type RequestBodies = Pick<ApiRequestEntry, 'request' | 'response'>
 export type RequestSummary = Omit<ApiRequestEntry, keyof RequestBodies>
-/** `available`: the built-in proxy is in use; mitmproxy's traffic cannot be seen. */
-export interface AgentLogState { on: boolean; available: boolean }
+export interface AgentLogState { on: boolean }
 
-/** One request in a request log: to the API, or an agent's own seen by the built-in proxy. Bodies are cut to 256 KiB; the *Chars fields give the full size. */
+/** One request in a request log: to the API, or an agent's own seen by the proxy. Bodies are cut to 256 KiB; the *Chars fields give the full size. */
 export interface ApiRequestEntry {
   id: string
   source: 'api' | 'claude' | 'codex'

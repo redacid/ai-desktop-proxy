@@ -16,10 +16,11 @@ route (Claude Code and Codex on your own computer keep using the desktop app).
 | Web interface | port 8080 | The app's tabs: Overview, Savings, API, Requests, Settings. Needs a sign-in (below) |
 | Local API | port 8879 | OpenAI-compatible, bearer key from the API tab |
 | Claude Code, Codex CLI, Gemini CLI | in the image | The programs the API runs for each request |
-| mitmproxy and headroom | installed from the Overview tab | Optional; installed into the data volume, so they survive restarts |
+| Proxy | inside the app | Carries the API's requests through headroom while it answers |
+| headroom | installed from the Overview tab | Optional; installed into the data volume, so it survives restarts |
 
 Everything the app keeps lives in one volume mounted at `/data`, the container's home directory: settings and the
-API key, the subscriptions' logins, mitmproxy's certificate and the installed mitmproxy and headroom. Losing it
+API key, the subscriptions' logins, the proxy's certificate and the installed headroom. Losing it
 means logging in again and getting a new API key.
 
 The image is `ghcr.io/redacid/ai-desktop-proxy:<version>` (and `:latest`), published with every release.
@@ -115,8 +116,7 @@ the PersistentVolumeClaim yourself when you no longer need them.
    kept in the volume. The login works as on the desktop: open the link, sign in, and paste the code back into
    the tab (Codex shows a code to enter on its page instead).
 3. Copy the **Base URL** and **API key** into your tool.
-4. Optional: on **Overview**, install mitmproxy and headroom to compress the API's requests, as on the desktop.
-   Instead of mitmproxy you can choose **Built in (new)** in **Settings → Proxy**, which needs no installation.
+4. Optional: on **Overview**, install headroom to compress the API's requests, as on the desktop.
    The app asks for confirmation in the browser before installing anything. Overview then shows Claude Code and
    Codex as the clients: the tools the API runs, marked **routed** while the proxy carries their requests and
    **direct** while it is down. There is no switch: the API always uses the proxy when it runs.

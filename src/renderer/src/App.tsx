@@ -100,17 +100,7 @@ type Action = ProxyAction | CompressorAction
 type ButtonSpec = { action: Action; label: string; primary?: boolean }
 
 function proxyButtons(info: ProxyInfo): ButtonSpec[] {
-  if (info.engine === 'builtin') {
-    return info.active ? [{ action: 'restart', label: 'Restart' }, { action: 'stop', label: 'Stop' }] : [{ action: 'start', label: 'Start', primary: true }]
-  }
-  if (!info.mitmdump) return [{ action: 'install', label: 'Install mitmproxy', primary: true }]
-  if (info.unit === 'missing') return [{ action: 'setup', label: 'Set up & start', primary: true }]
-  const buttons: ButtonSpec[] = []
-  if (info.unit === 'legacy' || info.unit === 'outdated') buttons.push({ action: 'setup', label: 'Apply', primary: true })
-  if (info.listening) buttons.push({ action: 'restart', label: 'Restart' }, { action: 'stop', label: 'Stop' })
-  else buttons.push({ action: 'start', label: 'Start', primary: !buttons.length })
-  buttons.push({ action: 'remove', label: 'Remove' })
-  return buttons
+  return info.listening ? [{ action: 'restart', label: 'Restart' }, { action: 'stop', label: 'Stop' }] : [{ action: 'start', label: 'Start', primary: true }]
 }
 
 function compressorButtons(info: CompressorInfo): ButtonSpec[] {
@@ -192,16 +182,6 @@ function SettingsPanel({ onSaved, headroomExternal }: {
         <h2>Settings</h2>
       </header>
       <label>
-        <span>Proxy</span>
-        <select value={form.proxyEngine} onChange={(e) => set('proxyEngine', e.target.value as UserSettings['proxyEngine'])}>
-          <option value="mitmproxy">mitmproxy, a separate service</option>
-          <option value="builtin">Built in (new)</option>
-        </select>
-        <small>{form.proxyEngine === 'builtin'
-          ? `Runs inside this app and needs nothing installed. ${window.api.platform === 'desktop' ? 'It works only while the app is open, so turn on Start at login as well.' : ''}`
-          : 'Keeps working when the app is closed.'}</small>
-      </label>
-      <label>
         <span>Proxy port</span>
         <input type="number" min={1024} max={65535} value={form.proxyPort} onChange={(e) => set('proxyPort', Number(e.target.value))} />
         <small>The proxy listens on 127.0.0.1 at this port. Changing it restarts the proxy and updates routed clients.</small>
@@ -227,7 +207,7 @@ function SettingsPanel({ onSaved, headroomExternal }: {
       </label>
       {window.api.platform === 'desktop' && <label className="check">
         <input type="checkbox" checked={form.autostart} onChange={(e) => set('autostart', e.target.checked)} />
-        <span>Start at login, hidden in the tray</span>
+        <span>Start at login, hidden in the tray. The proxy works only while the app is open; agents go straight to the provider otherwise.</span>
       </label>}
       <HeadroomSettings value={form.headroom} onChange={(v) => set('headroom', v)} external={headroomExternal} />
       <div className="actions">
@@ -428,11 +408,11 @@ export function App(): React.JSX.Element {
               <p className={`route ${r.route}`}><strong>{r.name}</strong>: {ROUTE_LABEL[r.route]}</p>
             </section>
           ))}>
-          <Card title={`Proxy (${status.proxyInfo?.engine === 'builtin' ? 'built in' : 'mitmproxy'})`} status={status.proxy}>
+          <Card title="Proxy" status={status.proxy}>
             {status.proxyInfo && (
               <ServiceControls
                 buttons={proxyButtons(status.proxyInfo)}
-                showLogs={status.proxyInfo.unit !== 'missing'}
+                showLogs
                 loadLogs={() => window.api.proxyLogs()}
                 busy={busyAction?.target === 'proxy' ? busyAction.action : busyAction || toolBusy ? 'start' : null}
                 onAction={(a) => void runAction('proxy', a)}

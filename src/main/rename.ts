@@ -7,6 +7,8 @@ import { exists } from './fsutil'
  * existing installation over: its settings, the RTK binary, systemd units and backups.
  */
 export const LEGACY_SLUG = 'claude-desktop-proxy'
+/** The service that ran mitmproxy until 0.3; only removed (proxy/retire.ts). */
+export const MITMPROXY_UNIT = 'ai-desktop-proxy.service'
 export const LEGACY_PROXY_UNIT = `${LEGACY_SLUG}.service`
 export const LEGACY_HEADROOM_UNIT = `${LEGACY_SLUG}-headroom.service`
 export const LEGACY_BACKUP_SUFFIX = `.bak-${LEGACY_SLUG}`

@@ -3,7 +3,7 @@ import { desktopArg, desktopEntry } from './autostart'
 import { DEFAULT_HEADROOM_OPTIONS } from './compressors/headroom-options'
 import { normalizeUrl, validateSettings } from './settings'
 
-const good = { proxyEngine: 'mitmproxy' as const, proxyPort: 8877, codexPort: 8878, headroomUrl: 'http://127.0.0.1:6767', headroom: DEFAULT_HEADROOM_OPTIONS, autoRepair: true, checkIntervalSec: 60, autostart: false }
+const good = { proxyPort: 8877, codexPort: 8878, headroomUrl: 'http://127.0.0.1:6767', headroom: DEFAULT_HEADROOM_OPTIONS, autoRepair: true, checkIntervalSec: 60, autostart: false }
 
 describe('validateSettings', () => {
   it('accepts the defaults', () => {

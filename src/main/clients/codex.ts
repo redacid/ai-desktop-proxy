@@ -40,7 +40,7 @@ function keyAfterEdit(text: string): unknown {
 /**
  * Codex (CLI and desktop app) cannot use an HTTPS proxy with our CA, but its
  * built-in `openai` provider takes a base URL from `openai_base_url` in
- * config.toml, for API-key and ChatGPT logins alike. We point it at mitmdump's
+ * config.toml, for API-key and ChatGPT logins alike. We point it at the proxy's
  * reverse listener, which forwards to headroom or, when headroom is down, to
  * the API Codex would use itself.
  *

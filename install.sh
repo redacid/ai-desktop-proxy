@@ -124,11 +124,7 @@ PY
   fi
   command -v uv >/dev/null && command -v uvx >/dev/null || fail 'uv installation did not provide uv and uvx.'
 
-  # The proxy and compressor are required for routing; keep existing installations as they are.
-  if ! command -v mitmdump >/dev/null; then
-    log 'Installing mitmproxy (uv tool install --python 3.13 mitmproxy)…'
-    uv tool install --python 3.13 mitmproxy
-  fi
+  # The compressor; an existing installation is kept as it is.
   if ! command -v headroom >/dev/null; then
     log 'Installing headroom (uv tool install --python 3.13 headroom-ai[all])…'
     uv tool install --python 3.13 'headroom-ai[all]'

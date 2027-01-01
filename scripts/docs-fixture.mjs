@@ -8,8 +8,7 @@ export const fixture = {
   status: {
     overall: 'ok', checkedAt,
     proxy: healthy('listening on 127.0.0.1:8877 and :8878 (Codex)'),
-    proxyInfo: { port: 8877, codexPort: 8878, mitmdump: '/home/demo/.local/bin/mitmdump', uv: '/home/demo/.local/bin/uv',
-      unit: 'current', active: true, listening: true, codexListening: true, caExists: true, owner: { pid: 1200, name: 'mitmdump' }, ours: true },
+    proxyInfo: { port: 8877, codexPort: 8878, failure: null, listening: true, codexListening: true, caExists: true },
     compressor: healthy('healthy; run by this app'),
     compressorInfo: { binary: '/home/demo/.local/bin/headroom', uv: '/home/demo/.local/bin/uv', unit: 'current', active: true, answering: true, managed: 'ours', local: true },
     clients: healthy('routed: Claude Code, Codex'),
@@ -61,7 +60,10 @@ fixture.tools = [
 const sub = (id, name, extra = {}) => ({ id, name, program: `/home/me/.local/bin/${id}`, version: null, source: 'existing',
   loggedIn: true, account: null, login: null, models: [], install: null, ...extra })
 fixture.api = {
-  jetbrains: true, jetbrainsError: null, logRequests: true,
+  jetbrains: true, jetbrainsError: null, logRequests: true, mcpTools: false, memory: 'off', hardware: { cpus: 8, gpu: null },
+  transcription: { enabled: false, engine: 'whisper', model: 'small', device: 'cpu', threads: 0, language: '', voice: '', voicestudio: { url: 'http://127.0.0.1:3900', key: '' } },
+  vault: { managed: false, enabled: false, url: '', clientId: '', saved: false, key: '', mcpUrl: '', write: false, autoApprove: false, apiRequests: false,
+    accounts: null, error: null, agents: null },
   enabled: true, port: 8879, key: 'adp-demo-key-not-a-real-one', listening: true, error: null,
   baseUrl: 'http://127.0.0.1:8879/v1', docsUrl: 'http://127.0.0.1:8879/docs', active: 1, served: 42, lastError: null,
   sources: { claude: 'app', codex: 'existing', gemini: 'existing' },
@@ -94,9 +96,17 @@ const entry = {
   request, response, requestChars: request.length, responseChars: response.length
 }
 const models = JSON.stringify({ data: [{ id: model, type: 'model' }] })
+const agent = { ...entry, source: 'claude', client: 'claude-cli', path: '/v1/messages', model: 'claude-opus-5-6', ranModel: 'claude-opus-5-6',
+  via: 'headroom', resumed: false, toolCalls: ['Bash'], answerId: null, continues: null }
+fixture.rules = { text: '', claude: false, codex: false, api: false,
+  files: { claude: { file: '/home/demo/.claude/CLAUDE.md', note: null }, codex: { file: '/home/demo/.codex/AGENTS.md', note: null } } }
 fixture.requests = [
-  entry,
-  { ...entry, id: 1, at: '2026-12-17T09:59:51Z', client: 'ktor-client', method: 'GET', path: '/v1/models',
+  { ...entry, id: '0', source: 'api', answerId: null, continues: null },
+  { ...entry, id: '1', source: 'api', answerId: null, continues: null, at: '2026-12-17T09:59:51Z', client: 'ktor-client', method: 'GET', path: '/v1/models',
     model: null, subscription: null, ranModel: null, via: null, stream: false, ms: 82, finish: null,
-    inputTokens: null, outputTokens: null, request: '', requestChars: 0, response: models, responseChars: models.length }
+    inputTokens: null, outputTokens: null, request: '', requestChars: 0, response: models, responseChars: models.length },
+  { ...agent, id: '2', at: '2026-12-17T09:59:40Z', ms: 6200, inputTokens: 48210, outputTokens: 512, answerId: 'msg_2', continues: 'msg_1' },
+  { ...agent, id: '3', at: '2026-12-17T09:59:31Z', ms: 8400, inputTokens: 47680, outputTokens: 390, answerId: 'msg_1' },
+  { ...agent, id: '4', at: '2026-12-17T09:59:12Z', source: 'codex', client: 'codex_cli_rs', method: 'WS', path: '/v1/responses', model: 'gpt-5', ranModel: 'gpt-5',
+    ms: 3100, inputTokens: 19122, outputTokens: 65, toolCalls: ['exec'] }
 ]

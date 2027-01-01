@@ -11,7 +11,6 @@ COPY package.json package-lock.json ./
 RUN ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --ignore-scripts --no-audit --no-fund
 COPY electron.vite.config.ts tsconfig.json tsconfig.node.json tsconfig.web.json ./
 COPY src ./src
-COPY resources ./resources
 RUN npx electron-vite build
 
 FROM ${UV_IMAGE} AS uv
@@ -38,11 +37,10 @@ RUN apt-get update \
 COPY --from=uv /uv /uvx /usr/local/bin/
 WORKDIR /app
 COPY --from=build /src/out ./out
-COPY --from=build /src/resources/mitmproxy ./resources/mitmproxy
 COPY package.json ./
 
 # Everything the app keeps lives under HOME, which is the volume: settings, the subscriptions' logins,
-# unit files, mitmproxy's CA and whatever is installed from the interface (uv tools, Python, npm packages).
+# unit files, the proxy's CA and whatever is installed from the interface (uv tools, Python, npm packages).
 # Claude Code and Codex started in the container by hand use the logins made on the API tab.
 ENV HOME=/data \
     CLAUDE_CONFIG_DIR=/data/.config/ai-desktop-proxy/subscriptions/claude \

@@ -6,8 +6,8 @@ tab, see the [interface tour](interface.md); optional tools are described in [To
 ## Starting the app
 
 Open **AI Desktop Proxy** from the applications menu, or turn on **Start at login** in Settings. Closing the window
-hides it to the tray; **Quit** in the tray menu exits the app. The proxy and headroom services keep running after you
-quit. Only one copy runs at a time: starting it again brings the existing window forward.
+hides it to the tray; **Quit** in the tray menu exits the app. The proxy stops with it, the
+headroom service keeps running. Only one copy runs at a time: starting it again brings the existing window forward.
 
 On GNOME the tray icon needs the AppIndicator extension.
 
@@ -47,18 +47,18 @@ closes by itself after a few seconds.
 ### Overview: the request path
 
 The Overview tab draws the real request path, one lane per client app. The two clients never talk to each other;
-they only share the proxy service and headroom:
+they only share the proxy and headroom:
 
-- **Claude Code** → mitmproxy on `:8877` (through `HTTPS_PROXY`) → headroom → **Anthropic** (`api.anthropic.com`)
-- **Codex** → mitmproxy's second listener on `:8878` (through `openai_base_url`) → headroom → **OpenAI**
+- **Claude Code** → the proxy on `:8877` (through `HTTPS_PROXY`) → headroom → **Anthropic** (`api.anthropic.com`)
+- **Codex** → the proxy's second listener on `:8878` (through `openai_base_url`) → headroom → **OpenAI**
   (`api.openai.com`, or `chatgpt.com/backend-api/codex` with a ChatGPT login)
 
 Each lane also shows its two fallbacks, drawn around the shared cards (above them for Claude Code, below for Codex):
 
 | Line | When it is used |
 |---|---|
-| Solid green, client → mitmproxy → headroom → provider | The client is routed and headroom answers: requests are compressed |
-| Amber, mitmproxy → provider, around headroom | headroom does not answer: mitmproxy sends that client's requests straight to its provider, uncompressed, and the client keeps working |
+| Solid green, client → proxy → headroom → provider | The client is routed and headroom answers: requests are compressed |
+| Amber, proxy → provider, around headroom | headroom does not answer: the proxy sends that client's requests straight to its provider, uncompressed, and the client keeps working |
 | Grey, client → provider, around everything | The client is not routed, or the proxy is down (the app then removes its proxy settings) |
 
 An animated request, labelled with its client, travels the line that client uses right now; each card it passes
@@ -102,7 +102,7 @@ A profile (`[profiles.*]`) with its own `openai_base_url` or `model_provider` al
 selected. If you edit the app's line by hand, turning Codex off asks you to remove it yourself.
 
 Codex sends its API key or ChatGPT token to port 8878 unencrypted (it never leaves the machine). So the app turns
-Codex on only while it can see its own proxy service holding that port. If the service stops or another process takes the
+Codex on only while it can see its own proxy holding that port. If the proxy stops or another process takes the
 port, the app removes the line at its next status check (every 5 s with the window open, 30 s in the tray), and
 puts it back once the service holds the port again. A proxy restart therefore takes Codex off for a moment.
 
@@ -133,7 +133,7 @@ requests in memory, so an older row may say it is no longer available.
 
 ### Requests of the agents
 
-With [the built-in proxy](#which-proxy-to-use), **Requests → Claude Code and Codex** shows what the agents send to their
+**Requests → Claude Code and Codex** shows what the agents send to their
 models and what comes back, Codex's WebSocket included. It is off by default and can be turned on while sessions are open.
 
 - **Answered by** names the model that answered and whether the request went through headroom or direct. **Tokens in**
@@ -153,8 +153,7 @@ most 100 requests, and bodies are cut at 256 KiB. Logins are never kept. Turning
   report it).
 - If the proxy stops serving for more than about 5 seconds on its own, the app removes the proxy settings from
   routed clients so new sessions go straight to the API, and restores them when the proxy is back.
-- **Stop** and **Remove** first remove the client settings, then stop the service. Settings come back after
-  **Start**, or when the proxy is started outside the app.
+- **Stop** first removes the client settings, then stops the proxy. Settings come back after **Start**.
 
 ## Settings
 
@@ -162,7 +161,6 @@ most 100 requests, and bodies are cut at 256 KiB. Logins are never kept. Turning
 |---|---|---|
 | Proxy port | 8877 | 1024–65535. Changing it restarts the proxy and re-points routed clients |
 | Codex port | 8878 | 1024–65535, not the proxy port. The proxy's second listener, used as Codex's OpenAI base URL |
-| Proxy | mitmproxy | What serves both ports; see [Which proxy to use](#which-proxy-to-use) |
 | headroom URL | `http://127.0.0.1:6767` | Base URL without a path. Only a local `http://127.0.0.1`/`localhost` URL can be run by the app |
 | Check interval | 60 s | 10–3600 s |
 | Restore proxy settings | on | Auto-restore described above |
@@ -194,28 +192,23 @@ options do not reach that headroom.
 | Keep request bodies | off | `--log-messages`, so recent requests can be expanded. headroom then keeps prompts, code and replies in memory and logs |
 | Extra arguments | empty | Appended as is: quotes and backslashes work, nothing runs through a shell. `--host`, `--port`, `--uds` and `--workers` are refused because the app sets the address from the headroom URL |
 
-### Which proxy to use
+### The proxy
 
-**Settings → Proxy** offers two. They do the same with your requests; pick one and press **Save**.
+The proxy runs inside the app and needs nothing installed. It starts with the app, unless you stopped it.
 
-| | mitmproxy | Built in (new) |
-|---|---|---|
-| Runs | as a systemd user service | inside the app |
-| Needs | mitmproxy, installed with uv | nothing |
-| When the app is closed | keeps working | stops |
-| Certificate | mitmproxy's own | the app's, valid only for `api.anthropic.com` |
-
-With the built-in proxy:
-
-- Turn on **Start at login** as well.
+- **It works only while the app is open**, so turn on **Start at login**.
 - Quitting takes the proxy settings out of Claude Code and Codex, so new sessions go straight to the provider. They
   come back when the app starts. Sessions open while you quit lose their connection, so the app asks first.
-- After a crash or a power cut the settings stay in place, and agents cannot connect until the app runs again. On a
-  computer shared with other people, prefer mitmproxy: until then another user's program could take the Codex port and
-  receive what Codex sends, including its login.
+- When the app crashes or is killed, a small helper process takes the settings out. Only after a power cut do they
+  stay in place: agents then cannot connect until the app runs again, and on a computer shared with other people
+  another user's program could take the Codex port and receive what Codex sends, including its login. **Start at
+  login** keeps that time short.
+- Its certificate is valid only for `api.anthropic.com`, and only the clients you route trust it.
 
-After switching either way, restart open Claude Code sessions: each proxy has its own certificate. Switching to the
-built-in proxy deletes the mitmproxy service but leaves mitmproxy installed, so you can switch back.
+**Updating from 0.3 or older.** The proxy used to be mitmproxy, a separate service. The first start of the new version
+takes the clients off it, deletes its `ai-desktop-proxy.service` and starts the proxy inside the app. Restart Claude
+Code sessions that were open, as the certificate is new. mitmproxy itself and `~/.mitmproxy` stay; if nothing else uses
+them, run `uv tool uninstall mitmproxy` and delete the folder.
 
 ## Files the app touches
 
@@ -231,31 +224,28 @@ built-in proxy deletes the mitmproxy service but leaves mitmproxy installed, so 
 | `~/.config/ai-desktop-proxy/tool-updates.json` | Latest known tool versions and update-check attempt times |
 | `~/.config/ai-desktop-proxy/tools/rtk` | App-managed RTK binary; a temporary `rtk.staging` file is used for verification |
 | `~/.local/bin/rtk` | Symlink to the app-managed RTK, created only when absent |
-| `~/.config/ai-desktop-proxy/cdp_addon.py` | The mitmproxy addon the service loads |
-| `~/.config/systemd/user/ai-desktop-proxy.service` | Proxy service |
 | `~/.config/systemd/user/ai-desktop-proxy-headroom.service` | headroom service (only if the app runs headroom) |
 | `~/.config/autostart/ai-desktop-proxy.desktop` | Start at login (only if enabled) |
-| `~/.mitmproxy/` | mitmproxy's CA; trusted only by clients the app routes, never by the system |
-| `~/.config/ai-desktop-proxy/proxy-ca/` | The built-in proxy's certificate and its private key |
+| `~/.config/ai-desktop-proxy/proxy-ca/` | The proxy's certificate and its private key; trusted only by the clients the app routes, never by the system |
 | `~/.config/ai-desktop-proxy/subscriptions/` | The app's own logins of Claude Code, Codex CLI and Gemini CLI for the [local API](api.md) (only after **Log in** there) |
 | `~/.jetbrains/acp.json`, `~/.config/JetBrains/Air/acp.json` | Managed agent entries when **JetBrains agents** is enabled. Codex uses `~/.config/ai-desktop-proxy/jetbrains/codex/` |
 | `~/.local/bin/claude`, `codex`, `gemini` | Installed with npm only when you press **Install** on the API tab |
 
 Tools you connect on the Tools tab change the client through the tool's or the client's own commands, which the
 confirmation lists: RTK adds hooks and `RTK.md` instructions, plugins go into the client's plugin registry, and MCP
-servers into `~/.claude.json` or `~/.codex/config.toml`. **Remove** on the Proxy or Compressor card does not undo
+servers into `~/.claude.json` or `~/.codex/config.toml`. **Remove** on the Compressor card does not undo
 those; use the switches and buttons on the [Tools](tools.md) tab.
 
 ## Troubleshooting
 
 **After the rename from Claude Desktop Proxy.** Quit the old copy from its tray first: the new name has its own
 single-instance lock, so both would otherwise run. The first start copies the old settings and the RTK binary over;
-the Proxy and Compressor cards then show **Apply**, which replaces the old `claude-desktop-proxy*.service` units
-with `ai-desktop-proxy*.service`. The old `~/.config/claude-desktop-proxy` directory can be deleted after that.
+the
+old proxy service is removed, and the Compressor card shows **Apply**, which replaces
+`claude-desktop-proxy-headroom.service`. The old `~/.config/claude-desktop-proxy` directory can be deleted after that.
 
-**The proxy card flips between Ok and Degraded, logs say "address already in use".** Another process holds the
-port, typically a `mitmdump` started by hand. The card names it ("held by mitmdump (pid …)"); **Restart** or
-**Apply** offers to stop it. By hand: `ss -ltnp 'sport = :8877'`, then `kill <pid>`.
+**The Proxy card says the port is held by another process.** The card names it ("held by … (pid …)"); **Start** offers to
+stop it. By hand: `ss -ltnp 'sport = :8877'`, then `kill <pid>`.
 
 **I still see the old window after an update.** The previous copy is still in the tray: **Quit** it there, then
 open the app again.

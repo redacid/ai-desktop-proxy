@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" width="1000" height="400" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" role="img" aria-labelledby="t d">
   <title id="t">Request path</title>
-  <desc id="d">Claude Code reaches mitmdump on 127.0.0.1:8877 through HTTPS_PROXY; Codex reaches its reverse listener on 127.0.0.1:8878 through openai_base_url. API requests go through headroom on 127.0.0.1:6767 to api.anthropic.com, api.openai.com or chatgpt.com. When headroom is down, mitmdump sends them straight to the provider. Other hosts pass through a CONNECT tunnel without decryption.</desc>
+  <desc id="d">Claude Code reaches the proxy on 127.0.0.1:8877 through HTTPS_PROXY; Codex reaches its reverse listener on 127.0.0.1:8878 through openai_base_url. API requests go through headroom on 127.0.0.1:6767 to api.anthropic.com, api.openai.com or chatgpt.com. When headroom is down, the proxy sends them straight to the provider. Other hosts pass through a CONNECT tunnel without decryption.</desc>
   <style>
     .bg { fill: #ffffff }
     .box { fill: #f4f6f8; stroke: #8c959f; stroke-width: 1.5 }
@@ -40,10 +40,10 @@
   <rect class="box" x="20" y="282" width="130" height="56" rx="8"/>
   <text class="t" x="85" y="315" text-anchor="middle">Codex</text>
 
-  <!-- mitmdump service -->
+  <!-- proxy -->
   <rect class="svc" x="270" y="40" width="210" height="330" rx="10"/>
-  <text class="t" x="375" y="64" text-anchor="middle">mitmdump</text>
-  <text class="s" x="375" y="360" text-anchor="middle">one systemd user service</text>
+  <text class="t" x="375" y="64" text-anchor="middle">proxy</text>
+  <text class="s" x="375" y="360" text-anchor="middle">inside the app</text>
   <rect class="box" x="286" y="86" width="178" height="68" rx="8"/>
   <text class="t m" x="375" y="113" text-anchor="middle" font-size="14">127.0.0.1:8877</text>
   <text class="s" x="375" y="134" text-anchor="middle">HTTPS proxy</text>

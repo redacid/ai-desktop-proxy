@@ -1,8 +1,6 @@
 import { connect } from 'node:net'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 
-/** The environment a client needs to send its API traffic through our mitmproxy. */
+/** The environment a client needs to send its API traffic through our proxy. */
 export interface ProxyEnv {
   proxyUrl: string // HTTPS_PROXY
   caFile: string // NODE_EXTRA_CA_CERTS
@@ -14,11 +12,10 @@ export interface ProxyEnv {
 
 export const DEFAULT_PORT = 8877
 export const DEFAULT_CODEX_PORT = 8878
-export const DEFAULT_CA_FILE = join(homedir(), '.mitmproxy', 'mitmproxy-ca-cert.pem')
 // Local services (headroom, the console claude pointed at it) must bypass the proxy.
 export const LOCAL_HOSTS = ['127.0.0.1', 'localhost']
 
-export function buildProxyEnv(port: number, caFile = DEFAULT_CA_FILE, codexPort = DEFAULT_CODEX_PORT): ProxyEnv {
+export function buildProxyEnv(port: number, caFile: string, codexPort = DEFAULT_CODEX_PORT): ProxyEnv {
   return {
     proxyUrl: `http://127.0.0.1:${port}`,
     caFile,

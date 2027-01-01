@@ -29,7 +29,7 @@ class InstallTest(unittest.TestCase):
         self.mock('apt-get', ':')
         self.mock('systemctl', ':')
         self.mock('node', 'exit 0')
-        for command in ['npm', 'npx', 'uv', 'uvx', 'mitmdump', 'headroom']:
+        for command in ['npm', 'npx', 'uv', 'uvx', 'headroom']:
             self.mock(command, ':')
         self.mock('dpkg-deb', 'if [[ $3 == Package ]]; then echo ai-desktop-proxy; else echo 0.2.0; fi')
         self.package = 'ai-desktop-proxy_0.2.0_amd64.deb'
@@ -114,7 +114,7 @@ esac''')
         self.assertIn('x86_64', self.run_installer().stderr)
 
     def test_missing_uv_and_routing_tools_are_installed_as_desktop_user(self):
-        for command in ['uv', 'uvx', 'mitmdump', 'headroom']:
+        for command in ['uv', 'uvx', 'headroom']:
             (self.bin / command).unlink()
         (self.root / 'uv-tool').write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$HOME/uv-calls"\n')
         (self.root / 'uv-install.sh').write_text(
@@ -125,7 +125,6 @@ esac''')
         result = self.run_installer()
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = (self.home / 'uv-calls').read_text()
-        self.assertIn('tool install --python 3.13 mitmproxy', calls)
         self.assertIn('tool install --python 3.13 headroom-ai[all]', calls)
         self.assertNotIn('uv tool', self.calls())
 

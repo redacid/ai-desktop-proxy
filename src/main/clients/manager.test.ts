@@ -23,7 +23,6 @@ beforeEach(async () => {
   await fs.writeFile(settings, '{}')
   store = new AppStore(join(dir, 'state.json'))
   await store.load()
-  store.settings.caFile = '/ca.pem'
   proxyUp = true
 })
 afterEach(() => rm(dir, { recursive: true, force: true }))

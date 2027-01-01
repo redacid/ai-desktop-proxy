@@ -31,7 +31,7 @@ The installer:
 - keeps an existing Node.js 20.18.1+ with npm/npx, otherwise installs the official Node.js 22 into
   `/opt/ai-desktop-proxy-node/` with links in `/usr/local/bin`. It never overwrites unrelated files there;
 - installs uv/uvx into `~/.local/bin` if missing, without changing your shell profile;
-- installs mitmproxy and headroom (`headroom-ai[all]`) with uv if missing. headroom and its models are a large
+- installs headroom (`headroom-ai[all]`) with uv if missing. headroom and its models are a large
   download;
 - installs the app with your package manager, which pulls in its desktop dependencies.
 
@@ -40,12 +40,12 @@ indexes and tools are kept.
 
 You can also download the `.deb` or `.rpm` yourself from
 [GitHub Releases](https://github.com/redacid/ai-desktop-proxy/releases) and install it with your package manager.
-The installer is still the easiest way to get mitmproxy, headroom and uv.
+The installer is still the easiest way to get headroom and uv.
 
 ## First run
 
 1. Open **AI Desktop Proxy** from the applications menu. If an older copy is running, quit it from the tray first.
-2. On **Overview**, use **Set up & start** on the Proxy and Compressor cards.
+2. On **Overview**, use **Set up & start** on the Compressor card.
 3. Turn on **Claude Code** or **Codex** in the Clients card, then start a new client session.
 4. Open **Savings** to see what headroom compresses, and **Tools** to add optional tools.
 
@@ -67,7 +67,7 @@ Nothing is installed until you press **Update and restart**. Quitting the app do
 The app refuses to update while a service or tool action is running; retry when it finishes. Your system asks for
 your password to install the package. If you cancel that dialog or authentication fails, the downloaded update stays
 ready: press **Update and restart** again, or install the package by hand with the command the error message shows.
-The proxy and headroom services keep running while the app restarts.
+The proxy restarts with the app, which waits for answers being received; sessions then reconnect. headroom keeps running.
 
 If the app was restarted by an update from version 0.2.11 or older, the next update says it cannot be installed from
 this app process. Quit AI Desktop Proxy from the tray menu, start it again, then press **Update and restart**. Updates
@@ -76,10 +76,10 @@ installed by 0.2.12 and newer restart the app so that this does not happen again
 ## Uninstalling
 
 1. Turn off Claude Code and Codex on Overview and disable **JetBrains agents** on the API tab. This removes exactly the settings the app wrote.
-2. **Remove** the Proxy and the Compressor services on their cards.
+2. **Remove** the Compressor service on its card and quit the app.
 3. Optionally, on the **Tools** tab, use **Remove from system** for the tools you no longer need.
 4. Uninstall the package: `sudo apt remove ai-desktop-proxy`, `sudo dnf remove ai-desktop-proxy` or
    `sudo zypper remove ai-desktop-proxy`.
-5. Optionally remove mitmproxy and headroom: `uv tool uninstall mitmproxy` and `uv tool uninstall headroom-ai`.
+5. Optionally remove headroom: `uv tool uninstall headroom-ai`.
 
 Settings stay in `~/.config/ai-desktop-proxy/`; delete that directory to remove them too.

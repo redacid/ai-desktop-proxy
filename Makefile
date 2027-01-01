@@ -48,10 +48,6 @@ typecheck: $(STAMP) ## Type-check main, preload and renderer
 test: $(STAMP) ## Run unit tests (vitest)
 	$(NPM) test
 
-.PHONY: test-addon
-test-addon: ## Run the mitmproxy addon tests (python3, no mitmproxy needed)
-	python3 resources/mitmproxy/test_cdp_addon.py
-
 .PHONY: test-legacy
 test-legacy: ## Run the old settings_env.py test
 	cd legacy && python3 test_settings_env.py
@@ -60,7 +56,7 @@ test-legacy: ## Run the old settings_env.py test
 lint: typecheck ## Alias for typecheck until a linter is added
 
 .PHONY: check
-check: typecheck test test-addon test-release test-install ## Everything CI should run
+check: typecheck test test-release test-install ## Everything CI should run
 
 .PHONY: run-server
 run-server: build ## Start the server build (web interface on 127.0.0.1:8080, HOME in .server-home/); needs ADP_WEB_PASSWORD

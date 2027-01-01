@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { compressorTarget, providerTarget } from './route'
 
-// The cases of resources/mitmproxy/test_cdp_addon.py.
 describe('proxy routing', () => {
   it('sends requests to the compressor with the path unchanged', () => {
     expect(compressorTarget('http://127.0.0.1:6767', 'claude', '/v1/messages?beta=true')).toEqual(

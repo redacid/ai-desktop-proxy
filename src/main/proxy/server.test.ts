@@ -70,7 +70,7 @@ function call(port: number, path: string, o: { method?: string; headers?: Record
   })
 }
 
-describe('built-in proxy', () => {
+describe('ProxyServer', () => {
   it('decrypts api.anthropic.com and passes request and answer on', async () => {
     const provider = await echo()
     const p = await start(provider.port)

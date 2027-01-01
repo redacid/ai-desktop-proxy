@@ -13,7 +13,7 @@ export const HEADROOM_UNIT = 'ai-desktop-proxy-headroom.service'
 export const HEADROOM_PACKAGE = 'headroom-ai[all]'
 // headroom needs Python 3.10+; uv fetches this one if the system has none.
 export const HEADROOM_PYTHON = '3.13'
-// headroom must reach the API directly; a proxy here would loop back through mitmproxy.
+// headroom must reach the API directly; a proxy here would loop back through ours.
 const PROXY_VARS = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']
 
 /** Host and port of a local headroom URL, or null when it points elsewhere (then it cannot be run here). */

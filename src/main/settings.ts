@@ -2,7 +2,6 @@ import type { UserSettings } from '@shared/ipc'
 
 /** Checks user input from the settings form; returns an error message or null. */
 export function validateSettings(s: UserSettings): string | null {
-  if (!['mitmproxy', 'builtin'].includes(s.proxyEngine)) return 'unknown proxy'
   if (!Number.isInteger(s.proxyPort) || s.proxyPort < 1024 || s.proxyPort > 65535) {
     return 'proxy port must be a whole number from 1024 to 65535'
   }
@@ -28,7 +27,7 @@ export function validateSettings(s: UserSettings): string | null {
   return null
 }
 
-/** headroom URL without a trailing slash, as the addon and the stats client expect. */
+/** headroom URL without a trailing slash, as the proxy and the stats client expect. */
 export function normalizeUrl(url: string): string {
   return url.replace(/\/+$/, '')
 }

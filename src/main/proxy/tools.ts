@@ -43,7 +43,7 @@ export async function findUvTool(name: string, runner: Runner): Promise<string |
   return which(name)
 }
 
-/** Parses `ss -Hltnp` output: the first process listening, e.g. users:(("mitmdump",pid=42,fd=7)). */
+/** Parses `ss -Hltnp` output: the first process listening, e.g. users:(("headroom",pid=42,fd=7)). */
 export function parseSsOwner(output: string): PortOwner | null {
   const m = /users:\(\("([^"]+)",pid=(\d+)/.exec(output)
   return m ? { name: m[1], pid: Number(m[2]) } : null

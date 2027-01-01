@@ -8,7 +8,7 @@ import type { AgentLog } from './tap'
 import { ANTHROPIC_HOST, compressorTarget, providerTarget, type Listener, type Target } from './route'
 
 /**
- * The built-in proxy: two listeners on 127.0.0.1 in the app's own process.
+ * The proxy: two listeners on 127.0.0.1 in the app's own process.
  *
  * - For Claude Code (HTTPS_PROXY): `CONNECT api.anthropic.com:443` is decrypted with our certificate; every other
  *   host is a tunnel we do not look into.

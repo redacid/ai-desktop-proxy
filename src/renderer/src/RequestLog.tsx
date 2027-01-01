@@ -79,7 +79,7 @@ function Row({ e, view, open, earlier, onToggle, onShow }: {
         <td><span className="caret">{open ? '▾' : '▸'}</span> {new Date(e.at).toLocaleTimeString()}</td>
         <td title={e.client ?? undefined}>{e.source === 'api' ? e.client?.split(/[ /]/)[0] || '—' : SOURCES[e.source]}</td>
         <td>{e.method} {e.path.replace(/^\/v1/, '')}{e.stream && e.method !== 'WS' ? ' (stream)' : ''}</td>
-        <td>{e.model ?? '—'}</td>
+        <td className="model">{e.model ?? '—'}</td>
         <td>{where(e)}{e.resumed ? ', function results' : ''}{e.continues ? ', continued' : ''}</td>
         <td className={failed ? 'num status-bad' : 'num'}>{e.status ?? (e.ms === null ? '…' : e.finish === 'failed' ? 'failed' : '—')}</td>
         <td className="num">{e.ms === null ? '…' : `${(e.ms / 1000).toFixed(1)} s`}</td>
@@ -178,11 +178,10 @@ export function RequestLog({ disabled }: { disabled: boolean }): React.JSX.Eleme
           <input type="checkbox" checked={apiOn} disabled={!api || disabled || saving} onChange={(e) => void toggle(e.target.checked)} /> Requests to the local API
         </label>
         <label title={agents?.on ? 'Stop logging and forget these requests' : 'Log what Claude Code and Codex send through the proxy'}>
-          <input type="checkbox" checked={agents?.on ?? false} disabled={!agents || disabled || saving || (!agents.available && !agents.on)}
+          <input type="checkbox" checked={agents?.on ?? false} disabled={!agents || disabled || saving}
             onChange={(e) => void toggleAgents(e.target.checked)} /> Claude Code and Codex
         </label>
       </div>
-      {agents && !agents.available && <p className="detail">Requests of Claude Code and Codex can be shown only with the built-in proxy (Settings → Proxy).</p>}
       {apiOn && api && !api.enabled && <p className="detail">The local API is off (API tab), so it has no requests to show.</p>}
       {error && <p className="error-inline">{error}</p>}
       {on && (

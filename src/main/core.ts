@@ -16,8 +16,6 @@ import {
   type AgentLogState,
   type ApiRequestEntry,
   type ProxyAction,
-  type ProxyEngine,
-  type ProxyInfo,
   type RequestSummary,
   type SubscriptionId,
   type ToolAction,
@@ -35,13 +33,12 @@ import { headroomArgs, headroomEnv, normalizeHeadroomOptions, validateHeadroomOp
 import { SharedRules } from './integrations/rules'
 import { approveToolAction, ToolManager } from './integrations/tools'
 import { run as defaultRun, runStreaming, type Runner } from './proxy/exec'
-import { BuiltinProxy } from './proxy/builtin'
-import { caFileIn } from './proxy/ca'
 import { AgentLog } from './proxy/tap'
-import { defaultUnitFile, ProxyManager } from './proxy/manager'
+import { ProxyManager } from './proxy/manager'
+import { oldProxyExists, retireOldProxy, type OldProxy } from './proxy/retire'
 import { findUv, portOwner, PortTakenError, userUnitFile, which } from './proxy/tools'
 import { buildProxyEnv, isPortListening } from './proxy-env'
-import { LEGACY_HEADROOM_UNIT, LEGACY_PROXY_UNIT } from './rename'
+import { LEGACY_HEADROOM_UNIT, LEGACY_PROXY_UNIT, MITMPROXY_UNIT } from './rename'
 import { normalizeUrl, validateSettings } from './settings'
 import { apiClients, clientsStatus, compressorStatus, proxyStatus, StatusMonitor } from './status'
 import { AppStore, type Settings } from './store'
@@ -66,14 +63,14 @@ export interface CoreUi {
   setBusy(busy: boolean): void
   /** True while something outside the core (an app update) must not be interrupted. */
   blocked(): boolean
+  /** Tells the user something that needs no answer. */
+  notice?(title: string, body: string): void
 }
 
 export interface CoreOptions {
   userData: string
   home: string
   version: string
-  /** A file shipped under resources/. */
-  resource: (...parts: string[]) => string
   adapters: ClientAdapter[]
   /** Optional tool integrations (RTK, plugins, …); a list names the only ones offered. */
   tools: boolean | ToolId[]
@@ -102,9 +99,9 @@ type ApiResult = { ok: boolean; error?: string; state: ApiState }
  */
 export class Core extends EventEmitter {
   readonly store: AppStore
-  /** mitmdump as a service, and the proxy inside the app; `store.settings.proxyEngine` says which one is used. */
-  private readonly mitmproxy: ProxyManager
-  private readonly builtin: BuiltinProxy
+  private readonly proxy: ProxyManager
+  private readonly oldProxy: OldProxy
+  private readonly runner: Runner
   private readonly agentLog = new AgentLog()
   readonly headroomService: HeadroomService
   readonly clients: ClientManager
@@ -123,7 +120,7 @@ export class Core extends EventEmitter {
 
   constructor(private readonly opts: CoreOptions, private readonly ui: CoreUi) {
     super()
-    const runner = opts.runner ?? defaultRun
+    const runner = (this.runner = opts.runner ?? defaultRun)
     this.store = new AppStore(join(opts.userData, 'state.json'))
     this.piper = new Piper(join(opts.userData, 'piper'), findUv, () => which('ffmpeg'))
     const store = this.store
@@ -142,14 +139,14 @@ export class Core extends EventEmitter {
         headroomUrl: () => store.settings.headroomUrl
       })
       : null
-    this.builtin = new BuiltinProxy({ settings: () => store.settings, caFile: caFileIn(opts.userData), runner, agents: this.agentLog })
-    this.mitmproxy = new ProxyManager(() => store.settings, {
-      unitFile: defaultUnitFile(),
-      addonSource: opts.resource('mitmproxy', 'cdp_addon.py'),
-      addonTarget: join(opts.userData, 'cdp_addon.py'),
-      legacyUnitFile: userUnitFile(LEGACY_PROXY_UNIT)
-    }, runner)
-    this.clients = new ClientManager(opts.adapters, store, undefined, undefined, undefined, (port) => this.ownsPort(port))
+    this.proxy = new ProxyManager({ settings: () => store.settings, caFile: store.caFile, runner, agents: this.agentLog })
+    this.oldProxy = {
+      units: Object.fromEntries([MITMPROXY_UNIT, LEGACY_PROXY_UNIT].map((unit) => [unit, userUnitFile(unit)])),
+      addon: join(opts.userData, 'cdp_addon.py')
+    }
+    // Another program on our port is no proxy for the clients, so both questions are about our own listeners.
+    const ours = async (port: number): Promise<boolean> => this.proxy.ownsPort(port)
+    this.clients = new ClientManager(opts.adapters, store, ours, undefined, undefined, ours)
     this.subscriptions = new Subscriptions({ root: join(opts.userData, 'subscriptions'), home: opts.home })
     this.vault = new VaultManager({
       root: opts.userData,
@@ -180,7 +177,7 @@ export class Core extends EventEmitter {
       whisper: new Whisper(findUv),
       piper: this.piper,
       hardware: () => this.hardware(),
-      // Through our proxy only while our service holds the port the tool would use (and, for the HTTPS proxy, its CA
+      // Through our proxy only while it holds the port the tool would use (and, for the HTTPS proxy, its CA
       // exists): otherwise the request goes direct, as it would with the proxy off.
       route: async (id) => {
         const { proxyPort, codexPort } = store.settings
@@ -193,12 +190,11 @@ export class Core extends EventEmitter {
     })
     const clients = this.clients
     this.monitor = new StatusMonitor({
-      proxyInfo: () => this.proxyInfo(),
+      proxyInfo: () => this.proxy.info(),
       proxy: async (info) => {
         // When the proxy comes or goes, re-check clients now instead of on their timer.
-        // Coming up (even when started outside the app) also ends a hold from Stop.
-        // So does a change of the Codex listener or of who holds the ports, so Codex is pulled at once.
-        const ports = `${info.listening}/${info.codexListening}/${info.ours}`
+        // Coming up also ends a hold from Stop.
+        const ports = `${info.listening}/${info.codexListening}`
         if (this.wasListening !== null && this.wasListening !== info.listening) {
           void (info.listening ? clients.resume() : clients.checkNow())
         } else if (this.portsSeen !== null && this.portsSeen !== ports) {
@@ -216,32 +212,37 @@ export class Core extends EventEmitter {
     this.serverClients = !!opts.apiClients
   }
 
-  /** Whether the API sends a tool's requests through our proxy: only while our service holds the port it would use. */
+  /** Whether the API sends a tool's requests through our proxy: only while it holds the port the tool would use. */
   private async routed(id: SubscriptionId): Promise<boolean> {
     const { proxyPort, codexPort } = this.store.settings
-    return id === 'codex' ? this.ownsPort(codexPort) : existsSync(this.store.caFile) && (await this.ownsPort(proxyPort))
+    return id === 'codex' ? this.proxy.ownsPort(codexPort) : existsSync(this.store.caFile) && this.proxy.ownsPort(proxyPort)
   }
 
-  private get usesBuiltin(): boolean {
-    return this.store.settings.proxyEngine === 'builtin'
+  /** Brings the proxy up with the current settings; the first time after an update, in place of the old service. */
+  private async startProxy(): Promise<void> {
+    const replaces = await oldProxyExists(this.oldProxy)
+    if (replaces) {
+      try {
+        // Clients first, as ever: they point at the old service, and come back with our certificate.
+        const stuck = await this.takeClientsOff()
+        if (stuck) throw new Error(stuck)
+        await retireOldProxy(this.oldProxy, this.runner)
+      } catch (err) {
+        this.proxy.failed((err as Error).message)
+        throw err
+      }
+    }
+    await this.proxy.start()
+    if (replaces) {
+      await this.clients.resume()
+      this.ui.notice?.('The proxy now runs inside the app',
+        'The mitmproxy service was removed. Restart Claude Code sessions that were open: the proxy has a new certificate.')
+    }
   }
 
-  private async ownsPort(port: number): Promise<boolean> {
-    return this.usesBuiltin ? this.builtin.ownsPort(port) : this.mitmproxy.ownsPort(port)
-  }
-
-  /** Brings the proxy in use up with the current settings. */
-  private startProxy(): Promise<void> {
-    return this.usesBuiltin ? this.builtin.start() : this.mitmproxy.setup()
-  }
-
-  private proxyInfo(): Promise<ProxyInfo> {
-    return this.usesBuiltin ? this.builtin.info() : this.mitmproxy.info()
-  }
-
-  /** Connections agents hold to the built-in proxy, which quitting the app would cut. */
+  /** Connections agents hold to the proxy, which quitting the app would cut. */
   get openConnections(): number {
-    return this.builtin.connections
+    return this.proxy.connections
   }
 
   private async apiClientList(): Promise<ClientInfo[]> {
@@ -281,17 +282,15 @@ export class Core extends EventEmitter {
     void this.subscriptionApi.apply().catch((err) => console.error('Starting the API failed:', err))
     this.agentLog.log.enabled = this.store.settings.logAgents
     // Before the clients: their checks put the proxy's settings back only while it serves.
-    if (this.usesBuiltin && this.store.settings.builtinOn) {
-      await this.builtin.start().catch((err) => console.error('Starting the built-in proxy failed:', err))
-    }
+    if (this.store.settings.proxyOn) await this.startProxy().catch((err) => console.error('Starting the proxy failed:', err))
     this.clients.start()
     this.monitor.start(pollMs)
     void this.tools?.start().catch((err) => console.error('Tool checks failed:', err))
   }
 
-  /** Before the built-in proxy goes: takes the clients off it. Returns those that could not be. */
+  /** Before the proxy goes: takes the clients off it. Returns those that could not be. */
   async releaseClients(): Promise<string[]> {
-    return this.builtin.running ? this.clients.suspendAll() : []
+    return this.proxy.running ? this.clients.suspendAll() : []
   }
 
   /** Puts the clients back when quitting was called off. */
@@ -300,7 +299,7 @@ export class Core extends EventEmitter {
   }
 
   /**
-   * Ends everything that runs inside the app. The built-in proxy goes with it, so the clients come off it first;
+   * Ends everything that runs inside the app. The proxy goes with it, so the clients come off it first;
    * they stay enabled and get it back on the next start. Requests being answered have `graceMs` to finish.
    */
   async stop(graceMs = 0): Promise<void> {
@@ -308,7 +307,7 @@ export class Core extends EventEmitter {
     this.clients.stop()
     this.monitor.stop()
     this.tools?.stop()
-    await this.builtin.stop(graceMs)
+    await this.proxy.stop(graceMs)
     await this.subscriptionApi.stop()
   }
 
@@ -328,7 +327,7 @@ export class Core extends EventEmitter {
   }
 
   /**
-   * Asks to stop the process that holds a service port (e.g. a mitmdump or headroom
+   * Asks to stop the process that holds a service port (e.g. a headroom
    * started by hand), then waits for the port to free up.
    */
   private async offerToFreePort(err: PortTakenError): Promise<boolean> {
@@ -375,60 +374,22 @@ export class Core extends EventEmitter {
     }
   }
 
-  /** Returns an error message, '' when the user cancelled, or null. */
+  /** Returns an error message or null. */
   private async runProxyAction(action: ProxyAction): Promise<string | null> {
-    if (this.usesBuiltin) return this.runBuiltinAction(action)
-    const { store, mitmproxy: proxy, clients } = this
-    switch (action) {
-      case 'install': {
-        const noUv = await this.requireUv('mitmproxy')
-        if (noUv) return noUv
-        const ok = await this.ui.confirm(
-          'Install mitmproxy and start the proxy?',
-          'Runs "uv tool install mitmproxy", then creates and starts the systemd user service ' +
-            `ai-desktop-proxy.service on 127.0.0.1:${store.settings.proxyPort} (and :${store.settings.codexPort} for Codex). ` +
-            'Only api.anthropic.com and api.openai.com are decrypted; the mitmproxy CA is trusted only by clients you turn on here.',
-          'Install'
-        )
-        if (!ok) return ''
-        await proxy.install(this.installLog)
-        this.installLog('Setting up the service…')
-        await proxy.setup()
-        this.installLog('Proxy is running.')
-        break
-      }
-      case 'setup':
-      case 'restart': // setup rewrites the unit too, so a restart also applies changed settings
-        if ((await proxy.info()).active) {
-          const stuck = await this.takeClientsOff()
-          if (stuck) return stuck
-        }
-        await proxy.setup()
-        break
-      case 'start':
-        await proxy.start()
-        break
-      case 'stop':
-      case 'remove': {
-        const enabled = clients.list.filter((c) => c.enabled).map((c) => c.name)
-        if (action === 'remove') {
-          const ok = await this.ui.confirm(
-            'Remove the proxy service?',
-            'Stops and deletes ai-desktop-proxy.service. mitmproxy itself stays installed.' +
-              (enabled.length ? ` Proxy settings are removed from ${enabled.join(', ')} first.` : ''),
-            'Remove'
-          )
-          if (!ok) return ''
-        }
-        // Clients first, so none of them points at a proxy that is gone.
-        const stuck = await this.takeClientsOff()
-        if (stuck) return stuck
-        await (action === 'stop' ? proxy.stop() : proxy.remove())
-        break
-      }
+    const { store, proxy, clients } = this
+    // A restart too: while the ports are free another process could take them and read what Codex sends.
+    const stuck = proxy.running ? await this.takeClientsOff() : null
+    if (stuck) return stuck
+    if (action === 'stop') {
+      await clients.suspendAll()
+      await proxy.stop()
+      await store.update({ proxyOn: false })
+      await clients.checkNow()
+      return null
     }
-    // Stop/remove keep clients held; everything else serves again, so restore them.
-    await (action === 'stop' || action === 'remove' ? clients.checkNow() : clients.resume())
+    await this.startProxy()
+    await store.update({ proxyOn: true })
+    await clients.resume()
     return null
   }
 
@@ -440,60 +401,10 @@ export class Core extends EventEmitter {
     return `the proxy keeps running: its settings could not be removed from ${stuck.join(', ')}. Check that config file and try again`
   }
 
-  /** The built-in proxy has nothing to install or remove: it runs or it does not. */
-  private async runBuiltinAction(action: ProxyAction): Promise<string | null> {
-    const { store, builtin, clients } = this
-    // A restart too: while the ports are free another process could take them and read what Codex sends.
-    const stuck = builtin.running ? await this.takeClientsOff() : null
-    if (stuck) return stuck
-    if (action === 'stop' || action === 'remove') {
-      await clients.suspendAll()
-      await builtin.stop()
-      await store.update({ builtinOn: false })
-      await clients.checkNow()
-      return null
-    }
-    await builtin.start()
-    await store.update({ builtinOn: true })
-    await clients.resume()
-    return null
-  }
-
-  /**
-   * Asks before the other proxy takes over the ports; names everything that will be stopped, deleted and started.
-   */
-  private async confirmSwitch(to: ProxyEngine, { proxyPort, codexPort }: UserSettings): Promise<boolean> {
-    const old = await this.mitmproxy.info()
-    const restart = ' Claude Code sessions open now have to be restarted, as each proxy has its own certificate.'
-    return to === 'builtin'
-      ? this.ui.confirm('Switch to the built-in proxy?',
-        `${old.unit === 'missing' ? 'Starts' : 'Stops and deletes ai-desktop-proxy.service, then starts'} the proxy inside this app on 127.0.0.1:${proxyPort} ` +
-          `and :${codexPort}. It works only while the app is open. mitmproxy itself stays installed.${restart}`, 'Switch')
-      : this.ui.confirm('Switch to mitmproxy?',
-        `Stops the proxy inside this app${old.mitmdump ? `, then creates and starts the systemd user service ai-desktop-proxy.service on 127.0.0.1:${proxyPort} and :${codexPort}` : '. mitmproxy is not installed: install it from Overview'}.${restart}`, 'Switch')
-  }
-
-  /** The old proxy away, the new one up. Taking the clients off and putting them back is the caller's part. */
-  private async switchProxy(to: ProxyEngine): Promise<void> {
-    const { store, builtin, mitmproxy } = this
-    const old = await mitmproxy.info()
-    if (to === 'builtin') {
-      if (old.unit !== 'missing') await mitmproxy.remove()
-      await store.update({ proxyEngine: to, builtinOn: true })
-      await builtin.start()
-    } else {
-      await builtin.stop()
-      await store.update({ proxyEngine: to, builtinOn: false })
-      if (old.mitmdump) await mitmproxy.setup()
-    }
-  }
-
   proxyAction(action: ProxyAction): Promise<ActionResult> {
     return this.exclusive(() =>
       this.withPortCheck(
-        () => this.runProxyAction(action),
-        // An install already got this far; only the service step is left.
-        () => this.runProxyAction(action === 'install' ? 'setup' : action)
+        () => this.runProxyAction(action)
       )
     )
   }
@@ -716,8 +627,8 @@ export class Core extends EventEmitter {
   }
 
   async getSettings(): Promise<UserSettings> {
-    const { proxyEngine, proxyPort, codexPort, headroomUrl, headroom, autoRepair, checkIntervalSec } = this.store.settings
-    return { proxyEngine, proxyPort, codexPort, headroomUrl, headroom, autoRepair, checkIntervalSec, autostart: (await this.opts.autostart?.isEnabled()) ?? false }
+    const { proxyPort, codexPort, headroomUrl, headroom, autoRepair, checkIntervalSec } = this.store.settings
+    return { proxyPort, codexPort, headroomUrl, headroom, autoRepair, checkIntervalSec, autostart: (await this.opts.autostart?.isEnabled()) ?? false }
   }
 
   /**
@@ -730,18 +641,15 @@ export class Core extends EventEmitter {
       const next = { ...input, headroomUrl: normalizeUrl(input.headroomUrl), headroom: normalizeHeadroomOptions(input.headroom) }
       const invalid = validateSettings(next) ?? validateHeadroomOptions(next.headroom)
       if (invalid) return invalid
-      const switching = store.settings.proxyEngine !== next.proxyEngine
-      if (switching && !(await this.confirmSwitch(next.proxyEngine, next))) return ''
 
       const before = { ...store.settings }
-      const [proxyInfo, headroomInfo] = await Promise.all([this.proxyInfo(), headroomService.info()])
+      const headroomInfo = await headroomService.info()
       const urlChanged = before.headroomUrl !== next.headroomUrl
       const portsChanged = before.proxyPort !== next.proxyPort || before.codexPort !== next.codexPort
-      const inUse = this.usesBuiltin ? before.builtinOn : proxyInfo.unit !== 'missing'
-      // The built-in proxy reads the headroom URL anew for each request; mitmdump has to restart.
-      const restarts = !switching && inUse && (portsChanged || (urlChanged && !this.usesBuiltin))
+      // A new headroom URL needs no restart: the proxy reads it for each request.
+      const restarts = before.proxyOn && portsChanged
       // No client may point at a port the proxy is leaving. Before saving, while the old ports still count.
-      const stuck = switching || restarts ? await this.takeClientsOff() : null
+      const stuck = restarts ? await this.takeClientsOff() : null
       if (stuck) return `nothing was saved: ${stuck}`
       await store.update({
         proxyPort: next.proxyPort,
@@ -766,12 +674,6 @@ export class Core extends EventEmitter {
           await headroomService.stop() // the URL now points elsewhere; our service is not used
         }
       }
-      if (switching) {
-        const err = await this.withPortCheck(async () => (await this.switchProxy(next.proxyEngine), null), async () => (await this.startProxy(), null))
-        if (before.checkIntervalSec !== next.checkIntervalSec) clients.start()
-        await clients.resume()
-        return err && `settings saved, but the proxy did not start: ${err}`
-      }
       if (restarts) {
         const err = await this.withPortCheck(async () => (await this.startProxy(), null))
         if (err) return `settings saved, but the proxy did not restart: ${err}`
@@ -792,7 +694,7 @@ export class Core extends EventEmitter {
       await this.store.update({ logAgents: on })
       this.agentLog.log.enabled = on
     }
-    return { on: this.agentLog.log.enabled, available: this.usesBuiltin }
+    return { on: this.agentLog.log.enabled }
   }
 
   /** The request/response channels of `src/shared/ipc.ts` (app updates aside), for ipcMain or the web server. */
@@ -807,7 +709,7 @@ export class Core extends EventEmitter {
       },
       [IPC.setClientEnabled]: (_c, id: string, enabled: boolean) => this.setClientEnabled(id, enabled),
       [IPC.proxyAction]: (_c, action: ProxyAction) => this.proxyAction(action),
-      [IPC.proxyLogs]: () => (this.usesBuiltin ? this.builtin.logs(80) : this.mitmproxy.logs(80)),
+      [IPC.proxyLogs]: () => this.proxy.logs(80),
       [IPC.compressorAction]: (_c, action: CompressorAction) => this.compressorAction(action),
       [IPC.compressorLogs]: () => this.headroomService.logs(80),
       [IPC.requestDetail]: (_c, id: string) => this.headroom().detail(id),

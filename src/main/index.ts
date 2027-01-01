@@ -1,6 +1,7 @@
 import { noNewPrivs, relaunchAfterExit } from './relaunch'
 import { AppUpdates } from './updates'
 import { autoUpdater } from 'electron-updater'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
@@ -10,7 +11,6 @@ import { Autostart } from './autostart'
 import { ClaudeCodeAdapter } from './clients/claude-code'
 import { CodexAdapter } from './clients/codex'
 import { Core } from './core'
-import { resourcePath } from './paths'
 import { LEGACY_AUTOSTART, LEGACY_SLUG, migrateUserData } from './rename'
 import type { SecretBox } from './subscriptions/vault-manager'
 import { AppTray } from './tray'
@@ -57,7 +57,6 @@ const core = new Core({
   userData: app.getPath('userData'),
   home: homedir(),
   version: app.getVersion(),
-  resource: resourcePath,
   adapters: [new ClaudeCodeAdapter(), new CodexAdapter()],
   tools: true,
   autostart,
@@ -66,22 +65,33 @@ const core = new Core({
   confirm,
   openExternal: (url) => void shell.openExternal(url),
   setBusy: (busy) => tray?.setBusy(busy),
-  blocked: () => appUpdates?.current.phase === 'installing'
+  blocked: () => appUpdates?.current.phase === 'installing',
+  notice: (title, body) => { if (Notification.isSupported()) new Notification({ title, body }).show() }
 })
 const { clients, monitor } = core
 
 /** Quit from the tray: asks first when agents would lose their connection. */
 async function quit(): Promise<void> {
   if (core.openConnections > 0 && !(await confirm('Quit and disconnect the agents?',
-    'Agent sessions are using the built-in proxy, which stops with the app. Those open now will fail until the app runs again; new ones go straight to the provider.', 'Quit'))) return
+    'Agent sessions are using the proxy, which stops with the app. Those open now will fail until the app runs again; new ones go straight to the provider.', 'Quit'))) return
   quitting = true
   app.quit()
+}
+
+/** Takes the clients off the proxy should this process crash or be killed (guard.ts). */
+let guard: ChildProcess | null = null
+function startGuard(): void {
+  guard = spawn(process.execPath, [join(__dirname, 'guard.js'), app.getPath('userData')],
+    { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'ignore', 'ignore'], detached: true })
+  guard.on('error', (err) => console.error('Starting the guard failed:', err))
+  guard.stdin?.on('error', () => {})
+  guard.unref()
 }
 
 const within = <T>(ms: number, work: Promise<T>, otherwise: T): Promise<T> =>
   Promise.race([work, new Promise<T>((r) => setTimeout(() => r(otherwise), ms))])
 
-/** Ends the app's work; false when the user chose to stay because a client still points at the built-in proxy. */
+/** Ends the app's work; false when the user chose to stay because a client still points at the proxy. */
 async function leave(graceMs: number): Promise<boolean> {
   // null: no answer in time or an error, so the settings may still be there.
   const stuck = await within<string[] | null>(STOP_LIMIT_MS, core.releaseClients().catch(() => null), null)
@@ -188,6 +198,7 @@ if (!app.requestSingleInstanceLock()) {
     })
 
     tray.setUpdate(appUpdates.current.phase === 'ready' ? appUpdates.current.version : null)
+    startGuard()
     await core.start(SLOW_POLL_MS)
     // --hidden starts straight into the tray (used for autostart on login).
     if (!process.argv.includes('--hidden')) showWindow()
@@ -198,7 +209,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', (e) => {
     quitting = true
     if (stopped) return
-    // The clients must be off the built-in proxy before it goes, so quitting waits for that.
+    // The clients must be off the proxy before it goes, so quitting waits for that.
     e.preventDefault()
     if (stopping) return
     stopping = true
@@ -206,6 +217,7 @@ if (!app.requestSingleInstanceLock()) {
     void leave(grace).catch((err) => console.error('Stopping failed:', err)).then((left) => {
       if (left === false) return
       stopped = true
+      guard?.kill('SIGKILL') // the clients are off already, and the next start may be near
       appUpdates?.stop()
       tray?.destroy()
       tray = null // a status check still running must not touch it
