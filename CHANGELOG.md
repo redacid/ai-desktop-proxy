@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 — 2027-01-01
+
+Changes since 0.3.0.
+
+- Show the agents' own requests on the Requests tab (#33) (54aeb9d)
+
 ## 0.3.0 — 2027-01-01
 
 Changes since 0.2.30.
