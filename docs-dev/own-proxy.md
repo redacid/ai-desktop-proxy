@@ -1,6 +1,6 @@
 # Design: the app's own proxy
 
-Written on 2027-01-01. Stage 1 is built: the proxy is a choice in Settings. It is to replace `mitmdump` and `cdp_addon.py` with a proxy inside the app, so
+Written on 2027-01-01. Stages 1 and 2 are built: the proxy is a choice in Settings, and it can log the agents' requests. It is to replace `mitmdump` and `cdp_addon.py` with a proxy inside the app, so
 that the app sees the agents' requests and can later hand them to another agent. Why, and what failover needs, is in the
 [project plan](roadmap.md#own-proxy-and-failover-for-agents).
 
@@ -57,7 +57,8 @@ installs mitmproxy.
 On the Requests tab, next to the requests to the local API, with a filter by source.
 
 - A switch of its own, off by default, as sessions hold code and secrets. The card says so.
-- In memory only, with the limits of today's log: the last 10 minutes, at most 100 entries, bodies cut at 256 KiB.
+- In memory only, with the limits of today's log: the last 10 minutes, at most 100 entries, bodies cut at 256 KiB. The tab
+  gets the list without bodies and asks for those of an opened row, as it refreshes every 2 seconds.
 - Model requests only (`/v1/messages`, `/v1/responses` over HTTP or WebSocket). Each `response.create` on a WebSocket is
   one entry. Headers are not kept, so no login token is either.
 - An entry tells client, model, route (headroom or direct), status, time, tokens, and functions called.
@@ -74,7 +75,8 @@ On the Requests tab, next to the requests to the local API, with a filter by sou
 | `proxy/tap.ts` | Reads copies of bodies, events and frames into log entries and usage |
 | `proxy/builtin.ts` | Start, stop and state, over `server.ts`; `proxy/manager.ts` stays for mitmproxy until stage 3 |
 
-`ownsPort()` becomes "our own server is listening". `RequestLog` gets a source field.
+`ownsPort()` becomes "our own server is listening". The agents have a `RequestLog` of their own, so that they do not push
+the API's requests out; entries have a source field.
 
 ## Moving from mitmproxy
 
@@ -94,7 +96,7 @@ same in reverse.
 ## Stages
 
 1. The proxy, as a choice in Settings, with quitting and switching done safely. **Done.**
-2. The log of the agents' requests.
+2. The log of the agents' requests. **Done.**
 3. The default, then the only proxy; mitmproxy leaves the code, the image and the documentation.
 4. Failover, with a design of its own.
 

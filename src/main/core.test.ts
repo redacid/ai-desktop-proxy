@@ -4,6 +4,7 @@ import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { IPC } from '@shared/ipc'
 import { Core } from './core'
 import type { ClientAdapter } from './clients/types'
 import { isPortListening } from './proxy-env'
@@ -72,6 +73,11 @@ describe('built-in proxy in the app', () => {
     expect(result.error).toBeUndefined()
     expect(result.status.proxy.health).toBe('ok')
     expect(result.status.proxyInfo).toMatchObject({ engine: 'builtin', ours: true, caExists: true })
+    const rpc = (channel: string, ...args: unknown[]): Promise<unknown> => Promise.resolve(core.handlers()[channel]({ progress: () => {} } as never, ...(args as never[])))
+    expect(await rpc(IPC.agentLog)).toEqual({ on: false, available: true })
+    expect(await rpc(IPC.agentLog, true)).toEqual({ on: true, available: true })
+    expect(core.store.settings.logAgents).toBe(true)
+    expect(await rpc(IPC.requestBodies, 'unknown')).toBeNull()
     expect(await core.setClientEnabled('claude-code', true)).toMatchObject({ ok: true })
     expect(adapter.ca).toBe(join(dir, 'app', 'proxy-ca', 'ca.pem'))
     expect(existsSync(adapter.ca!)).toBe(true)

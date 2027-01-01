@@ -89,7 +89,7 @@ See [Tools](tools.md) for what each tool does and what its buttons change.
 
 See [Local API](api.md) for the models, the limits and examples.
 
-## Requests: what goes through the API
+## Requests: what goes through the API and the agents
 
 [![Requests showing a streamed Claude reply and a model list](images/requests.png)](images/requests.png)
 
@@ -97,11 +97,13 @@ For native Claude streams, **Answered by** shows the direct route and the report
 
 | Control | Meaning |
 |---|---|
-| Request log switch | Off by default. While on, the tab lists the latest requests to the API (last 10 minutes, at most 100), refreshed every 2 seconds; turning it off forgets them |
+| Requests to the local API | Off by default. While on, the tab lists the latest requests to the API (last 10 minutes, at most 100), refreshed every 2 seconds; turning it off forgets them |
+| Claude Code and Codex | The same for what the agents themselves send, with limits of its own. Needs [the built-in proxy](user-guide.md#which-proxy-to-use); see [Requests of the agents](user-guide.md#requests-of-the-agents) |
 | Table | Time, client, endpoint, model asked, the subscription and model that answered it (proxy or direct), status, time taken, tokens in and out |
 | Row | Click for the request and the response, plus the functions offered and called |
 | Format and colour JSON | Indents and colours the bodies; off shows them as they came |
 | Text with line breaks | Shows the text inside JSON strings with real line breaks |
+| Show | All requests, or only those of the local API, Claude Code or Codex |
 
 Kept in memory only; see [Request log](api.md#request-log).
 
