@@ -41,8 +41,8 @@ export class ClientManager extends EventEmitter {
   }
 
   private env(): ProxyEnv {
-    const { proxyPort, caFile, codexPort } = this.store.settings
-    return buildProxyEnv(proxyPort, caFile, codexPort)
+    const { proxyPort, codexPort } = this.store.settings
+    return buildProxyEnv(proxyPort, this.store.caFile, codexPort)
   }
 
   /** Why turning this client on now would break it or leak its credentials, or null when it is safe. */
@@ -70,8 +70,9 @@ export class ClientManager extends EventEmitter {
 
   /** Why turning a client on now would break it, or null when it is safe. */
   async proxyProblem(): Promise<string | null> {
-    const { proxyPort, codexPort, caFile } = this.store.settings
-    // One mitmdump serves both listeners, so either one missing means it is not ours or not ready.
+    const { proxyPort, codexPort } = this.store.settings
+    const { caFile } = this.store
+    // One proxy serves both listeners, so either one missing means it is not ours or not ready.
     for (const port of [proxyPort, codexPort]) {
       if (!(await this.proxyUp(port))) return `proxy is not listening on 127.0.0.1:${port}`
     }
@@ -126,9 +127,11 @@ export class ClientManager extends EventEmitter {
   /**
    * Removes our settings from every enabled client but keeps it enabled, and
    * holds off restoring them until resume(). Used before the user stops or
-   * removes the proxy, so no client points at a proxy that is gone.
+   * removes the proxy, so no client points at a proxy that is gone. Returns
+   * the names of clients whose settings could not be removed.
    */
-  async suspendAll(): Promise<void> {
+  async suspendAll(): Promise<string[]> {
+    const stuck: string[] = []
     this.held = true
     await this.running // a check in flight could re-apply right after we remove
     const env = this.env()
@@ -140,9 +143,11 @@ export class ClientManager extends EventEmitter {
         await this.store.updateClient(adapter.id, { applied: null })
       } catch (err) {
         console.error(`suspending ${adapter.id}:`, err)
+        stuck.push(adapter.name)
       }
     }
     await this.checkNow()
+    return stuck
   }
 
   /** Lets checks restore enabled clients again (after the proxy is started). */
@@ -181,7 +186,8 @@ export class ClientManager extends EventEmitter {
       }
 
       const lost = state === 'absent' || state === 'partial'
-      if (prefs.enabled && lost && !suspended && this.store.settings.autoRepair) {
+      // No record means we took the settings out ourselves (proxy stopped, app quit), so putting them back is no repair.
+      if (prefs.enabled && lost && !suspended && (this.store.settings.autoRepair || !prefs.applied)) {
         const problem = this.held ? 'proxy stopped from the app' : down ?? (await this.clientProblem(adapter))
         if (problem) {
           detail = `waiting for the proxy, settings will be restored: ${problem}`

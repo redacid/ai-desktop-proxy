@@ -54,6 +54,7 @@ export function proxyStatus(info: ProxyInfo): ComponentStatus {
     if (!info.codexListening) return { health: 'degraded', detail: `listening on ${where}, but not on :${info.codexPort} for Codex; Restart` }
     return { health: 'ok', detail: `listening on ${where} and :${info.codexPort} (Codex)` }
   }
+  if (info.engine === 'builtin') return { health: 'down', detail: info.failure ?? 'the built-in proxy is stopped' }
   if (!info.mitmdump) return { health: 'down', detail: 'mitmproxy is not installed' }
   if (info.unit === 'missing') return { health: 'down', detail: 'service is not set up' }
   return { health: 'down', detail: `service is stopped; nothing listens on ${where}` }

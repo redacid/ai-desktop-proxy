@@ -120,7 +120,8 @@ values with `HELM_ARGS`, e.g. `make minikube-deploy HELM_ARGS='--set web.auth.pa
    record)`, `apply(env, previous)` returning an `AppliedRecord`, `remove(record, env)`. Follow the invariants in
    [architecture.md](architecture.md#invariants); reuse `fsutil.ts` for writes.
    A client that honours `HTTPS_PROXY` and a CA file follows `claude-code.ts`; one that only takes a base URL
-   follows `codex.ts` and needs a listener in `mitmdumpArgs` plus a route in `cdp_addon.py`'s `plan()`.
+   follows `codex.ts` and needs a listener in `mitmdumpArgs` plus a route in `cdp_addon.py`'s `plan()`,
+   and the same in the built-in proxy (`proxy/server.ts`, `proxy/route.ts`).
 2. Register it in `index.ts` (`new ClientManager([new ClaudeCodeAdapter(), new CodexAdapter(), new YourAdapter()], store)`). The UI
    and tray list clients from status, so no UI change is needed.
 3. Add tests mirroring `claude-code.test.ts` or `codex.test.ts`.

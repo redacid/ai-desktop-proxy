@@ -259,7 +259,7 @@ export function Flow({ flow, clients, providers, ports, children }: {
       </div>
       <ul className="flow-legend">
         <li className="main">through headroom, compressed</li>
-        <li className="bypass">headroom down: mitmproxy sends it straight to the provider</li>
+        <li className="bypass">headroom down: the proxy sends it straight to the provider</li>
         <li className="direct">not routed, or proxy down: the client goes direct</li>
       </ul>
     </>

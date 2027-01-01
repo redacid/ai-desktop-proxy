@@ -22,6 +22,11 @@ const SLOW_POLL_MS = 30_000 // window hidden in the tray
 let win: BrowserWindow | null = null
 let tray: AppTray | null = null
 let quitting = false
+let stopping = false
+let stopped = false
+/** How long a restart for an update waits for requests being answered, and how long quitting may take besides. */
+const UPDATE_GRACE_MS = 15_000
+const STOP_LIMIT_MS = 10_000
 
 // One userData dir for dev and packaged builds (Electron would derive it from productName there).
 app.setPath('userData', join(app.getPath('appData'), 'ai-desktop-proxy'))
@@ -64,6 +69,31 @@ const core = new Core({
   blocked: () => appUpdates?.current.phase === 'installing'
 })
 const { clients, monitor } = core
+
+/** Quit from the tray: asks first when agents would lose their connection. */
+async function quit(): Promise<void> {
+  if (core.openConnections > 0 && !(await confirm('Quit and disconnect the agents?',
+    'Agent sessions are using the built-in proxy, which stops with the app. Those open now will fail until the app runs again; new ones go straight to the provider.', 'Quit'))) return
+  quitting = true
+  app.quit()
+}
+
+const within = <T>(ms: number, work: Promise<T>, otherwise: T): Promise<T> =>
+  Promise.race([work, new Promise<T>((r) => setTimeout(() => r(otherwise), ms))])
+
+/** Ends the app's work; false when the user chose to stay because a client still points at the built-in proxy. */
+async function leave(graceMs: number): Promise<boolean> {
+  // null: no answer in time or an error, so the settings may still be there.
+  const stuck = await within<string[] | null>(STOP_LIMIT_MS, core.releaseClients().catch(() => null), null)
+  if (stuck?.length !== 0 && !(await confirm('Quit anyway?',
+    `The proxy settings could not be removed from ${stuck?.join(', ') ?? 'the agents'}. After quitting, such an agent keeps sending requests, with its login, to a port this app no longer holds and another program could take. Check the config file first.`, 'Quit anyway'))) {
+    stopping = quitting = false
+    await core.keepClients()
+    return false
+  }
+  await within(graceMs + STOP_LIMIT_MS, core.stop(graceMs), undefined)
+  return true
+}
 
 function showWindow(): void {
   if (!win || win.isDestroyed()) {
@@ -154,10 +184,7 @@ if (!app.requestSingleInstanceLock()) {
       installUpdate: () => {
         try { appUpdates?.install() } catch (err) { dialog.showErrorBox('AI Desktop Proxy', (err as Error).message) }
       },
-      quit: () => {
-        quitting = true
-        app.quit()
-      }
+      quit: () => void quit()
     })
 
     tray.setUpdate(appUpdates.current.phase === 'ready' ? appUpdates.current.version : null)
@@ -168,10 +195,21 @@ if (!app.requestSingleInstanceLock()) {
 
   // Keep running in the tray when every window is closed.
   app.on('window-all-closed', () => {})
-  app.on('before-quit', () => {
+  app.on('before-quit', (e) => {
     quitting = true
-    void core.stop()
-    appUpdates?.stop()
-    tray?.destroy()
+    if (stopped) return
+    // The clients must be off the built-in proxy before it goes, so quitting waits for that.
+    e.preventDefault()
+    if (stopping) return
+    stopping = true
+    const grace = appUpdates?.current.phase === 'installing' ? UPDATE_GRACE_MS : 0
+    void leave(grace).catch((err) => console.error('Stopping failed:', err)).then((left) => {
+      if (left === false) return
+      stopped = true
+      appUpdates?.stop()
+      tray?.destroy()
+      tray = null // a status check still running must not touch it
+      app.quit()
+    })
   })
 }

@@ -147,6 +147,7 @@ requests in memory, so an older row may say it is no longer available.
 |---|---|---|
 | Proxy port | 8877 | 1024–65535. Changing it restarts the proxy and re-points routed clients |
 | Codex port | 8878 | 1024–65535, not the proxy port. The proxy's second listener, used as Codex's OpenAI base URL |
+| Proxy | mitmproxy | What serves both ports; see [Which proxy to use](#which-proxy-to-use) |
 | headroom URL | `http://127.0.0.1:6767` | Base URL without a path. Only a local `http://127.0.0.1`/`localhost` URL can be run by the app |
 | Check interval | 60 s | 10–3600 s |
 | Restore proxy settings | on | Auto-restore described above |
@@ -178,6 +179,29 @@ options do not reach that headroom.
 | Keep request bodies | off | `--log-messages`, so recent requests can be expanded. headroom then keeps prompts, code and replies in memory and logs |
 | Extra arguments | empty | Appended as is: quotes and backslashes work, nothing runs through a shell. `--host`, `--port`, `--uds` and `--workers` are refused because the app sets the address from the headroom URL |
 
+### Which proxy to use
+
+**Settings → Proxy** offers two. They do the same with your requests; pick one and press **Save**.
+
+| | mitmproxy | Built in (new) |
+|---|---|---|
+| Runs | as a systemd user service | inside the app |
+| Needs | mitmproxy, installed with uv | nothing |
+| When the app is closed | keeps working | stops |
+| Certificate | mitmproxy's own | the app's, valid only for `api.anthropic.com` |
+
+With the built-in proxy:
+
+- Turn on **Start at login** as well.
+- Quitting takes the proxy settings out of Claude Code and Codex, so new sessions go straight to the provider. They
+  come back when the app starts. Sessions open while you quit lose their connection, so the app asks first.
+- After a crash or a power cut the settings stay in place, and agents cannot connect until the app runs again. On a
+  computer shared with other people, prefer mitmproxy: until then another user's program could take the Codex port and
+  receive what Codex sends, including its login.
+
+After switching either way, restart open Claude Code sessions: each proxy has its own certificate. Switching to the
+built-in proxy deletes the mitmproxy service but leaves mitmproxy installed, so you can switch back.
+
 ## Files the app touches
 
 | Path | What |
@@ -197,6 +221,7 @@ options do not reach that headroom.
 | `~/.config/systemd/user/ai-desktop-proxy-headroom.service` | headroom service (only if the app runs headroom) |
 | `~/.config/autostart/ai-desktop-proxy.desktop` | Start at login (only if enabled) |
 | `~/.mitmproxy/` | mitmproxy's CA; trusted only by clients the app routes, never by the system |
+| `~/.config/ai-desktop-proxy/proxy-ca/` | The built-in proxy's certificate and its private key |
 | `~/.config/ai-desktop-proxy/subscriptions/` | The app's own logins of Claude Code, Codex CLI and Gemini CLI for the [local API](api.md) (only after **Log in** there) |
 | `~/.jetbrains/acp.json`, `~/.config/JetBrains/Air/acp.json` | Managed agent entries when **JetBrains agents** is enabled. Codex uses `~/.config/ai-desktop-proxy/jetbrains/codex/` |
 | `~/.local/bin/claude`, `codex`, `gemini` | Installed with npm only when you press **Install** on the API tab |

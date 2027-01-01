@@ -147,7 +147,7 @@ export class ProxyManager {
     const active = ownActive || (unit === 'legacy' && (await this.legacy.isActive()))
     // Without ss output, trust systemd: an active service is assumed to own the port.
     const ours = owner ? pids.includes(owner.pid) : active
-    return { port: s.proxyPort, codexPort: s.codexPort, mitmdump, uv, unit, active, listening, codexListening, caExists, owner, ours }
+    return { engine: 'mitmproxy', failure: null, port: s.proxyPort, codexPort: s.codexPort, mitmdump, uv, unit, active, listening, codexListening, caExists, owner, ours }
   }
 
   private async addonIsCurrent(): Promise<boolean> {
