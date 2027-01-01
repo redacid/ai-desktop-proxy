@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — 2027-01-01
+
+Changes since 0.3.1.
+
+- Replace mitmproxy with the app's own proxy (#34) (89c528b)
+
 ## 0.3.1 — 2027-01-01
 
 Changes since 0.3.0.
