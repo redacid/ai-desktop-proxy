@@ -1,11 +1,11 @@
 import { promises as fs } from 'node:fs'
 import { dirname } from 'node:path'
-import { NO_TUNING, type RulesSettings, type HeadroomOptions, type LoginSource, type ModelTuning, type SubscriptionId, type ApiSettings, type ProxyEngine } from '@shared/ipc'
+import { NO_TUNING, type RulesSettings, type HeadroomOptions, type LoginSource, type ModelTuning, type SubscriptionId, type ApiSettings } from '@shared/ipc'
 import type { AppliedRecord } from './clients/types'
 import { DEFAULT_HEADROOM_OPTIONS, normalizeHeadroomOptions } from './compressors/headroom-options'
 import { writeJsonAtomic } from './fsutil'
 import { caFileIn } from './proxy/ca'
-import { DEFAULT_CA_FILE, DEFAULT_CODEX_PORT, DEFAULT_PORT } from './proxy-env'
+import { DEFAULT_CODEX_PORT, DEFAULT_PORT } from './proxy-env'
 
 export interface ClientPrefs {
   enabled: boolean
@@ -39,15 +39,12 @@ export const DEFAULT_API_PORT = 8879
 
 export interface Settings {
   proxyPort: number
-  proxyEngine: ProxyEngine
-  /** The built-in proxy starts with the app: false after Stop. */
-  builtinOn: boolean
+  /** The proxy starts with the app: false after Stop. */
+  proxyOn: boolean
   /** Keep the agents' latest requests in memory for the Requests tab (proxy/tap.ts). */
   logAgents: boolean
   /** The listener for Codex (upstream api.openai.com). */
   codexPort: number
-  /** mitmproxy's CA; clients get `AppStore.caFile`. */
-  caFile: string
   headroomUrl: string
   /** Flags for the headroom service we run. */
   headroom: HeadroomOptions
@@ -61,12 +58,10 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  proxyEngine: 'mitmproxy',
-  builtinOn: false,
+  proxyOn: true,
   logAgents: false,
   proxyPort: DEFAULT_PORT,
   codexPort: DEFAULT_CODEX_PORT,
-  caFile: DEFAULT_CA_FILE,
   headroomUrl: 'http://127.0.0.1:6767',
   headroom: DEFAULT_HEADROOM_OPTIONS,
   autoRepair: true,
@@ -93,8 +88,10 @@ export class AppStore {
 
   async load(): Promise<Settings> {
     try {
-      const raw = JSON.parse(await fs.readFile(this.path, 'utf8')) as Partial<Settings> & { headroomLogMessages?: boolean }
-      const { headroomLogMessages, ...rest } = raw
+      const raw = JSON.parse(await fs.readFile(this.path, 'utf8')) as Partial<Settings> & { headroomLogMessages?: boolean; proxyEngine?: string; builtinOn?: boolean; caFile?: string }
+      const { headroomLogMessages, proxyEngine, builtinOn, caFile: _mitmproxy, ...rest } = raw
+      // Until 0.3 mitmproxy was the default and the proxy inside the app a choice.
+      const proxyOn = raw.proxyOn ?? (proxyEngine !== 'builtin' || builtinOn !== false)
       const headroom = normalizeHeadroomOptions(raw.headroom)
       // 0.1 kept only this one flag at the top level
       if (raw.headroom === undefined && typeof headroomLogMessages === 'boolean') headroom.logMessages = headroomLogMessages
@@ -105,7 +102,7 @@ export class AppStore {
         vault: { ...defaults.api.vault, ...(raw.api?.vault ?? {}) },
         transcription: { ...defaults.api.transcription, ...(raw.api?.transcription ?? {}),
           voicestudio: { ...defaults.api.transcription.voicestudio, ...(raw.api?.transcription?.voicestudio ?? {}) } } }
-      this.data = { ...defaults, ...rest, rules: { ...defaults.rules, ...(raw.rules ?? {}) }, headroom, clients: { ...(raw.clients ?? {}) }, api }
+      this.data = { ...defaults, ...rest, proxyOn, rules: { ...defaults.rules, ...(raw.rules ?? {}) }, headroom, clients: { ...(raw.clients ?? {}) }, api }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
         console.error(`ignoring unreadable ${this.path}:`, err)
@@ -118,9 +115,9 @@ export class AppStore {
     return this.data
   }
 
-  /** The CA certificate of the proxy in use, for NODE_EXTRA_CA_CERTS. */
+  /** The proxy's CA certificate, for NODE_EXTRA_CA_CERTS. */
   get caFile(): string {
-    return this.data.proxyEngine === 'builtin' ? caFileIn(dirname(this.path)) : this.data.caFile
+    return caFileIn(dirname(this.path))
   }
 
   client(id: string): ClientPrefs {

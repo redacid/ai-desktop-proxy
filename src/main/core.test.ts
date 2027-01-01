@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,11 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IPC } from '@shared/ipc'
 import { Core } from './core'
 import type { ClientAdapter } from './clients/types'
+import type { Runner } from './proxy/exec'
 import { isPortListening } from './proxy-env'
 
 let dir: string
 let ports: [number, number]
 let core: Core
+let agree = true
 const events: string[] = []
 
 /** A client config kept in memory; notes whether the proxy served when it changed. */
@@ -41,12 +43,11 @@ async function freePorts(): Promise<[number, number]> {
   return found as [number, number]
 }
 
-function make(adapter: ClientAdapter, confirm = true): Core {
+function make(adapter: ClientAdapter, runner: Runner = async () => ({ code: 1, stdout: '', stderr: '' })): Core {
   return new Core({
-    userData: join(dir, 'app'), home: dir, version: '0', resource: (...p) => join(dir, ...p), adapters: [adapter], tools: false,
-    runner: async () => ({ code: 1, stdout: '', stderr: '' }),
+    userData: join(dir, 'app'), home: dir, version: '0', adapters: [adapter], tools: false, runner,
     initial: () => ({ proxyPort: ports[0], codexPort: ports[1], headroomUrl: 'http://127.0.0.1:1', autoRepair: false })
-  }, { confirm: async () => confirm, openExternal: () => {}, setBusy: () => {}, blocked: () => false })
+  }, { confirm: async () => agree, openExternal: () => {}, setBusy: () => {}, blocked: () => false, notice: (title) => { events.push(title) } })
 }
 
 beforeEach(async () => {
@@ -63,19 +64,17 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
 })
 
-describe('built-in proxy in the app', () => {
-  it('is switched to, survives a restart of the app, and never leaves a client on a proxy that is gone', async () => {
+describe('the proxy in the app', () => {
+  it('starts with the app, survives its restart, and never leaves a client on a proxy that is gone', async () => {
     const adapter = client()
     core = make(adapter)
     await core.start(60_000)
-    expect((await core.getSettings()).proxyEngine).toBe('mitmproxy')
-    const result = await core.saveSettings({ ...(await core.getSettings()), proxyEngine: 'builtin' })
-    expect(result.error).toBeUndefined()
-    expect(result.status.proxy.health).toBe('ok')
-    expect(result.status.proxyInfo).toMatchObject({ engine: 'builtin', ours: true, caExists: true })
+    const status = await core.monitor.refresh()
+    expect(status.proxy.health).toBe('ok')
+    expect(status.proxyInfo).toMatchObject({ listening: true, codexListening: true, caExists: true })
     const rpc = (channel: string, ...args: unknown[]): Promise<unknown> => Promise.resolve(core.handlers()[channel]({ progress: () => {} } as never, ...(args as never[])))
-    expect(await rpc(IPC.agentLog)).toEqual({ on: false, available: true })
-    expect(await rpc(IPC.agentLog, true)).toEqual({ on: true, available: true })
+    expect(await rpc(IPC.agentLog)).toEqual({ on: false })
+    expect(await rpc(IPC.agentLog, true)).toEqual({ on: true })
     expect(core.store.settings.logAgents).toBe(true)
     expect(await rpc(IPC.requestBodies, 'unknown')).toBeNull()
     expect(await core.setClientEnabled('claude-code', true)).toMatchObject({ ok: true })
@@ -86,16 +85,27 @@ describe('built-in proxy in the app', () => {
     expect(adapter.ca).toBeNull()
     expect(await isPortListening(ports[0])).toBe(false)
     const saved = JSON.parse(await readFile(join(dir, 'app', 'state.json'), 'utf8'))
-    expect(saved).toMatchObject({ proxyEngine: 'builtin', builtinOn: true, clients: { 'claude-code': { enabled: true, applied: null } } })
+    expect(saved).toMatchObject({ proxyOn: true, clients: { 'claude-code': { enabled: true, applied: null } } })
 
     core = make(adapter) // and starts again, even with automatic repair off
     await core.start(60_000)
     await expect.poll(() => adapter.ca).not.toBeNull()
     expect(events).toEqual(['apply, proxy up', 'remove, proxy up', 'apply, proxy up'])
 
+    expect(core.leavingWarning).toBeNull()
+    await fetch(`http://127.0.0.1:${ports[1]}/`, { headers: { host: 'elsewhere' } }).catch(() => {}) // Codex used its port
+    expect(await core.proxyAction('restart')).toMatchObject({ ok: true })
+    expect(core.leavingWarning).toMatch(/Codex.*login/) // remembered, though nothing is connected
+    agree = false
+    expect(await core.proxyAction('stop')).toMatchObject({ ok: false })
+    expect(adapter.ca).not.toBeNull()
+    const [port] = await freePorts()
+    expect(await core.saveSettings({ ...(await core.getSettings()), codexPort: port })).toMatchObject({ ok: false })
+    expect(core.store.settings.codexPort).toBe(ports[1])
+    agree = true
     await core.proxyAction('stop')
     expect(adapter.ca).toBeNull()
-    expect(core.store.settings.builtinOn).toBe(false)
+    expect(core.store.settings.proxyOn).toBe(false)
     expect((await core.proxyAction('start')).status.proxy.health).toBe('ok')
     expect(adapter.ca).not.toBeNull()
   }, 20_000)
@@ -104,7 +114,6 @@ describe('built-in proxy in the app', () => {
     const adapter = client()
     core = make(adapter)
     await core.start(60_000)
-    await core.saveSettings({ ...(await core.getSettings()), proxyEngine: 'builtin' })
     await core.setClientEnabled('claude-code', true)
     events.length = 0
     expect(await core.proxyAction('restart')).toMatchObject({ ok: true })
@@ -118,45 +127,93 @@ describe('built-in proxy in the app', () => {
     const settings = await core.getSettings()
     const [port] = await freePorts()
     expect((await core.saveSettings({ ...settings, proxyPort: port })).error).toMatch(/nothing was saved/)
-    expect((await core.saveSettings({ ...settings, proxyEngine: 'mitmproxy', proxyPort: port })).error).toMatch(/nothing was saved/)
-    expect(core.store.settings).toMatchObject({ proxyEngine: 'builtin', proxyPort: ports[0] })
-    expect(await isPortListening(ports[0])).toBe(true)
+    expect(core.store.settings).toMatchObject({ proxyPort: ports[0] })
     expect(await core.releaseClients()).toEqual(['Claude Code'])
     adapter.locked = false
   }, 20_000)
 
-  it('does not stop or replace mitmproxy while a client cannot be taken off', async () => {
+  it('moves with its clients to a new port, and says why it could not start', async () => {
     const adapter = client()
     core = make(adapter)
     await core.start(60_000)
-    await core.store.updateClient('claude-code', { enabled: true })
-    adapter.locked = true
-    for (const action of ['stop', 'remove'] as const) expect((await core.proxyAction(action)).error).toMatch(/keeps running/)
+    await core.setClientEnabled('claude-code', true)
+    const settings = await core.getSettings()
     const [port] = await freePorts()
-    const result = await core.saveSettings({ ...(await core.getSettings()), proxyEngine: 'builtin', proxyPort: port })
-    expect(result.error).toMatch(/nothing was saved/)
-    expect(core.store.settings).toMatchObject({ proxyEngine: 'mitmproxy', proxyPort: ports[0] })
-    adapter.locked = false
-  }, 20_000)
-
-  it('changes nothing when the switch is declined, and names a taken port', async () => {
-    const adapter = client()
-    core = make(adapter, false)
-    await core.start(60_000)
-    const input = { ...(await core.getSettings()), proxyEngine: 'builtin' as const }
-    const declined = await core.saveSettings({ ...input, proxyPort: ports[1], codexPort: ports[0] })
-    expect(declined).toMatchObject({ ok: false })
-    expect(core.store.settings).toMatchObject({ proxyEngine: 'mitmproxy', proxyPort: ports[0] })
+    expect((await core.saveSettings({ ...settings, proxyPort: port })).error).toBeUndefined()
+    expect([await isPortListening(ports[0]), await isPortListening(port)]).toEqual([false, true])
+    expect(adapter.ca).not.toBeNull()
     await core.stop()
 
-    core = make(adapter)
-    await core.start(60_000)
     const other = createServer()
     await new Promise<void>((r) => other.listen(ports[1], '127.0.0.1', () => r()))
-    const result = await core.saveSettings(input)
-    expect(result.error).toMatch(/EADDRINUSE/)
-    expect(result.status.proxy).toMatchObject({ health: 'down' })
-    expect(await isPortListening(ports[0])).toBe(false)
+    core = make(adapter)
+    await core.start(60_000)
+    expect((await core.monitor.refresh()).proxy).toMatchObject({ health: 'down', detail: expect.stringMatching(/EADDRINUSE/) })
+    expect(await isPortListening(port)).toBe(false)
     await new Promise((r) => other.close(r))
+  }, 20_000)
+})
+
+describe('an installation that still runs mitmproxy', () => {
+  const unit = (): string => join(dir, 'config', 'systemd', 'user', 'ai-desktop-proxy.service')
+  let calls: string[]
+  let active: boolean
+  /** The old service: `disable --now` ends it unless `stubborn`. */
+  const systemd = (stubborn = false): Runner => async (cmd, args) => {
+    if (cmd !== 'systemctl') return { code: 1, stdout: '', stderr: '' }
+    calls.push(args.slice(1).join(' '))
+    if (args.includes('disable') && !stubborn) active = false
+    return { code: args.includes('is-active') && !active ? 3 : 0, stdout: '', stderr: '' }
+  }
+
+  beforeEach(async () => {
+    calls = []
+    active = true
+    await mkdir(join(dir, 'config', 'systemd', 'user'), { recursive: true })
+    await mkdir(join(dir, 'app'))
+    await writeFile(unit(), 'ExecStart=mitmdump\n')
+    await writeFile(join(dir, 'app', 'cdp_addon.py'), '')
+    await writeFile(join(dir, 'app', 'state.json'), JSON.stringify({
+      proxyEngine: 'mitmproxy', caFile: '/old.pem', proxyPort: ports[0], codexPort: ports[1], headroomUrl: 'http://127.0.0.1:1',
+      clients: { 'claude-code': { enabled: true, applied: { proxyUrl: `http://127.0.0.1:${ports[0]}`, caFile: '/old.pem', noProxyAdded: [] } } }
+    }))
+  })
+
+  it('moves to the proxy in the app, clients first', async () => {
+    const adapter = client()
+    adapter.ca = '/old.pem'
+    core = make(adapter, systemd())
+    await core.start(60_000)
+    expect(events).toEqual(['remove, proxy down', 'apply, proxy up', 'The proxy now runs inside the app'])
+    expect(adapter.ca).toBe(join(dir, 'app', 'proxy-ca', 'ca.pem'))
+    expect(calls).toContain('disable --now ai-desktop-proxy.service')
+    expect([existsSync(unit()), existsSync(join(dir, 'app', 'cdp_addon.py'))]).toEqual([false, false])
+    await core.store.update({})
+    const saved = JSON.parse(await readFile(join(dir, 'app', 'state.json'), 'utf8'))
+    expect(saved).toMatchObject({ proxyOn: true })
+    expect(Object.keys(saved)).not.toEqual(expect.arrayContaining(['proxyEngine']))
+    expect(saved.caFile).toBeUndefined()
+  }, 20_000)
+
+  it('leaves the old service alone while a client cannot be taken off it, and moves on Start', async () => {
+    const adapter = client()
+    adapter.ca = '/old.pem'
+    adapter.locked = true
+    core = make(adapter, systemd())
+    await core.start(60_000)
+    expect(existsSync(unit())).toBe(true)
+    expect(calls).not.toContain('disable --now ai-desktop-proxy.service')
+    expect((await core.monitor.refresh()).proxy).toMatchObject({ health: 'down', detail: expect.stringMatching(/Claude Code/) })
+    adapter.locked = false
+    expect(await core.proxyAction('start')).toMatchObject({ ok: true })
+    expect(existsSync(unit())).toBe(false)
+    expect(adapter.ca).toBe(join(dir, 'app', 'proxy-ca', 'ca.pem'))
+  }, 30_000)
+
+  it('keeps the unit when the service does not stop', async () => {
+    core = make(client(), systemd(true))
+    await core.start(60_000)
+    expect(existsSync(unit())).toBe(true)
+    expect((await core.monitor.refresh()).proxy.detail).toMatch(/could not be stopped/)
   }, 20_000)
 })

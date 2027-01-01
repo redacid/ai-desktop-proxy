@@ -9,27 +9,30 @@
 │ Main process (src/main)                             ▼   │
 │   ClientManager ── ClaudeCodeAdapter ── ~/.claude/settings.json
 │                 └─ CodexAdapter ────── ~/.codex/config.toml
-│   ProxyManager ─── systemctl --user ── ai-desktop-proxy.service ── mitmdump + cdp_addon.py
+│   ProxyManager ─── ProxyServer on 127.0.0.1:8877 and :8878
 │   HeadroomService ─ systemctl --user ── ai-desktop-proxy-headroom.service ── headroom proxy
 │   HeadroomBackend ─ HTTP /health, /stats-history, /transformations/feed
 │   StatusMonitor, AppTray, AppStore, Autostart           │
-└─────────────────────────────────────────────────────────┘
+└──────────┬──────────────────────────────────────────────┘
+           └─ stdin ── guard.js: outlives a crash, takes the clients off the proxy
 ```
 
 All file, process and network work happens in the main process. The renderer only shows state and sends
 commands over typed IPC; it has no Node access (`contextIsolation`).
 
-The proxy and headroom run as **systemd user services**, not as children of the app. Quitting or crashing the app
-must never leave clients pointing at a dead proxy port, so the services outlive it.
+headroom runs as a **systemd user service**, not as a child of the app. The proxy runs in the main process and stops with
+it ([why](own-proxy.md)), so clients must never be left pointing at its ports: quitting takes them off first, and
+`guard.js` does it after a crash. `index.ts` starts it with Electron as plain Node and holds the other end of its stdin;
+a proper quit kills it, and the end of stdin means the app died.
 
 ## Server build (containers)
 
 `headless.ts` runs the same `Core` without Electron, for the container image (`Dockerfile`) and the Helm chart
-(`charts/ai-desktop-proxy`). The container has no systemd user manager, so `ProxyManager` and `HeadroomService` get
-the `Supervisor`'s runner: they still write their unit files to `~/.config/systemd/user` and call `systemctl`, and
+(`charts/ai-desktop-proxy`). The container has no systemd user manager, so `HeadroomService` gets
+the `Supervisor`'s runner: it still writes its unit file to `~/.config/systemd/user` and calls `systemctl`, and
 the supervisor parses `ExecStart`/`Environment`/`UnsetEnvironment` back out of those files (inverse of
 `quoteArg`) and runs them as child processes. On start it starts every unit file it finds, as systemd does for
-enabled units. `ss` (iproute2 in the image) sees the children, so `ownsPort` and the port checks work unchanged.
+enabled units. `ss` (iproute2 in the image) sees the children, so the port checks work unchanged.
 There are no client adapters (nothing in the container to route) and `ToolManager` offers only MarkItDown, Context7 and Basic Memory (`ids`).
 
 The renderer is unchanged apart from `window.api.platform`: in the browser `web-api.ts` defines `window.api` over
@@ -53,43 +56,32 @@ names, as before. `/openapi.json` reached through an allowed name describes that
 
 ## Request path
 
-This describes mitmdump. The [built-in proxy](own-proxy.md) uses the same ports and routes, runs in the app's process
-and is chosen in Settings.
-
-1. A client started with `HTTPS_PROXY=http://127.0.0.1:<port>` opens a `CONNECT` to mitmdump.
-2. mitmdump decrypts only `api.anthropic.com:443` and `api.openai.com:443` (`--allow-hosts`); everything else is
-   tunnelled untouched.
-   The client trusts mitmproxy's CA through `NODE_EXTRA_CA_CERTS`; the system trust store is never changed.
-3. The addon (`resources/mitmproxy/cdp_addon.py`) rewrites the request target to headroom while headroom's
-   `/health` answers (checked every 5 s in a background thread, ignoring proxy variables). Otherwise the request
-   goes to the API directly. The `Host` header stays `api.anthropic.com`.
-4. Routing happens in the `requestheaders` hook: with `stream_large_bodies=1` the body is streamed to whatever
-   server is chosen there. `connection_strategy=lazy` avoids opening an API connection a routed request never
-   uses.
+1. A client started with `HTTPS_PROXY=http://127.0.0.1:<port>` opens a `CONNECT` to the proxy.
+2. The proxy decrypts only `api.anthropic.com:443`; everything else is tunnelled untouched. The client trusts our
+   authority (`proxy-ca/ca.pem`) through `NODE_EXTRA_CA_CERTS`; the system trust store is never changed.
+3. `route.ts` sends the request to headroom while headroom's `/health` answers (checked every 5 s), otherwise to the
+   API directly. When headroom refuses the connection, the request goes to the API at once. The `Host` header stays
+   `api.anthropic.com`.
+4. Bodies are streamed both ways; the log reads copies and can never fail a request.
 5. headroom runs with proxy variables unset (`UnsetEnvironment=` in its unit), so it reaches the API directly and
-   cannot loop back through mitmdump.
+   cannot loop back through the proxy.
 
 ### Codex
 
 Codex (CLI and desktop app) sends requests from Rust and cannot be made to trust our CA through an environment in
 its config, but its built-in `openai` provider takes `openai_base_url` from `config.toml` for both API-key and
-ChatGPT logins. The same mitmdump therefore runs a second listener, `--mode reverse:https://api.openai.com@<codex
-port>` (default 8878), next to `--mode regular@<proxy port>`, and Codex's base URL is `http://127.0.0.1:<codex
-port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is involved.
+ChatGPT logins. The proxy therefore has a second listener (default 8878), and Codex's base URL is
+`http://127.0.0.1:<codex port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is involved.
 
-1. While headroom is healthy, the addon sends every request from the reverse listener to headroom with the path
+1. While headroom is healthy, the proxy sends every request from this listener to headroom with the path
    unchanged (`/v1/responses`, `/v1/models`, WebSocket upgrades). headroom picks the upstream itself: chatgpt.com
    for a ChatGPT login (a `ChatGPT-Account-Id` header), api.openai.com for an API key.
 2. While headroom is down, a request with `ChatGPT-Account-Id` goes to `https://chatgpt.com/backend-api/codex`
    with `/v1` replaced by that prefix, which is where Codex would send it without a base URL; anything else goes
-   to the reverse mode's upstream, api.openai.com.
-3. `api.openai.com:443` is in `--allow-hosts` so the reverse listener's TLS to it is handled by mitmproxy. On the
-   regular listener a `CONNECT` to api.openai.com is therefore decrypted too, but the addon leaves those requests
-   alone: only the reverse listener's OpenAI traffic is routed.
-4. Codex sends its API key or ChatGPT token to the reverse listener in plain HTTP. Any local user could bind that
-   port while our service is not on it, so the adapter declares it as `plaintextPort()`, and `ClientManager` lets
-   Codex point there only while `ProxyManager.ownsPort` sees our service's main PID listening on it. `ss` cannot
-   see other users' processes, so an unidentified owner counts as not ours. The port checked is the one the config
+   to api.openai.com.
+3. Codex sends its API key or ChatGPT token to this listener in plain HTTP. Any local user could bind that
+   port while the proxy is not on it, so the adapter declares it as `plaintextPort()`, and `ClientManager` lets
+   Codex point there only while `ProxyManager.ownsPort` says our own server listens on it. The port checked is the one the config
    points at (the last `AppliedRecord`), not only the one in settings. When it is not ours, the base URL is
    removed in that check, without the failsafe's 5 s wait and whether or not auto-restore is on. The status
    monitor re-checks clients whenever the listeners or their owner change, so this follows within one poll
@@ -109,12 +101,13 @@ port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is invo
 | `clients/claude-code.ts` | Claude Code adapter: `env` block of `~/.claude/settings.json` |
 | `clients/codex.ts` | Codex adapter: top-level `openai_base_url` in `$CODEX_HOME/config.toml` (default `~/.codex`), edited as text and checked with `smol-toml` |
 | `clients/manager.ts` | `ClientManager`: watches config dirs, periodic checks, auto-restore, failsafe, enable/disable, suspend/resume |
-| `proxy/manager.ts` | `ProxyManager`: find/install mitmdump, render the unit, set up/start/stop/remove, wait until serving |
-| `proxy/builtin.ts` | `BuiltinProxy`: runs the built-in proxy instead of mitmdump (`proxyEngine: 'builtin'`), checks headroom's `/health` every 5 s, keeps its log in memory |
+| `proxy/manager.ts` | `ProxyManager`: starts and stops `ProxyServer`, checks headroom's `/health` every 5 s, keeps the proxy's log in memory |
+| `proxy/retire.ts` | Removes the mitmproxy service of 0.3 and older on the first start (`Core.startProxy`): clients off it, unit and addon deleted, our proxy up, clients back |
+| `guard.ts` | The process next to the desktop app (`out/main/guard.js`) that takes the clients off the proxy when the app dies |
 | `proxy/server.ts` | `ProxyServer`: the two listeners, TLS for `api.anthropic.com`, blind tunnels, streaming, WebSocket. A refused connection to headroom sends the request to the provider at once |
 | `proxy/tap.ts` | `AgentLog`: entries of the agents' model requests, read from copies of bodies (gzip, br, zstd undone), events and WebSocket frames. `FrameReader` follows every Codex socket even while the log is off, so it can be turned on later. Errors here never reach the request |
-| `proxy/route.ts` | Where a request goes; the same rules as `cdp_addon.py`, change both |
-| `proxy/ca.ts` | The built-in proxy's authority in `<userData>/proxy-ca/` (limited by a name constraint) and server certificate, written as DER |
+| `proxy/route.ts` | Where a request goes |
+| `proxy/ca.ts` | The proxy's authority in `<userData>/proxy-ca/` (limited by a name constraint) and server certificate, written as DER |
 | `proxy/systemd.ts` | Unit rendering with systemd-safe quoting; `systemctl --user` / `journalctl --user` wrapper |
 | `proxy/tools.ts` | Finding `uv` and uv-installed tools, port owner via `ss`, `PortTakenError` |
 | `proxy/exec.ts` | Shell-free command runner; streaming runner for installs (whole lines) |
@@ -130,7 +123,7 @@ port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is invo
 | `subscriptions/responses.ts` | OpenAI Responses format (`/v1/responses`): input items to `ChatTurn`s; function, free-form (`custom`, as a one-argument `input` function) and namespaced tools (`additional_tools` items; non-default namespaces offered as `<ns>__<name>`, called back with `namespace`); answer as a response or its event stream |
 | `subscriptions/wire.ts` | `Writer` (how a format writes text, the end and errors), JSON and SSE helpers, shared image and name checks |
 | `subscriptions/bridge.ts` | `ToolBridge`: function calling (`tools`) through an MCP server per tool process at `/mcp/<token>`; holds the model's calls until the caller sends their results, stops idle sessions; moves paths in the tool's own temporary folder to the caller's working folder (`callerFolder`) |
-| `subscriptions/requestlog.ts` | `RequestLog`: the request log on the Requests tab (`RequestLog.tsx`), in memory only (last 10 minutes, at most 100, bodies cut at 256 KiB), off by default (`api.logRequests`); `noteRoute` records the model a request ran with and proxy or direct, through an `AsyncLocalStorage` that `ApiServer.handle` sets per request. The built-in proxy has a second one for the agents (`logAgents`) |
+| `subscriptions/requestlog.ts` | `RequestLog`: the request log on the Requests tab (`RequestLog.tsx`), in memory only (last 10 minutes, at most 100, bodies cut at 256 KiB), off by default (`api.logRequests`); `noteRoute` records the model a request ran with and proxy or direct, through an `AsyncLocalStorage` that `ApiServer.handle` sets per request. The proxy has a second one for the agents (`logAgents`) |
 | `subscriptions/whisper.ts` | `POST /v1/audio/transcriptions`: faster-whisper (`WHISPER_PACKAGE`, pinned, with PyAV pinned below 19 in `WHISPER_AV`, which dropped an argument faster-whisper 1.2.1 passes) run by `uv run --with` with an inline script, one process per request and one request at a time, on a temporary copy of the upload (multipart parsed with `Request.formData()`); model, device (`cpu` int8 with `cpu_threads`, or `cuda` float16 with pip's cuBLAS/cuDNN, which the script puts on `LD_LIBRARY_PATH` and re-execs itself for), threads and a language that overrides the request's come from `api.transcription` on the API tab; `Core.prepareWhisper` fetches the packages and model after a confirmation when transcription is turned on or the model or device changes, and refuses CUDA when `nvidia-smi` names no GPU (`Core.hardware`, also shown on the card); `formatTranscript` gives OpenAI's json/text/srt/vtt/verbose_json |
 | `subscriptions/piper.ts` | `POST /v1/audio/speech` with the local engine: Piper (`PIPER_PACKAGE`, pinned) run by `uv run --with` with an inline script on a temporary text file, one text at a time, with the voice from `api.transcription.voice` loaded from `<userData>/piper` (downloaded by `Core.preparePiper` with `piper_tts.download_voices` after a confirmation); WAV is converted with ffmpeg for the other OpenAI formats |
 | `server.ts` `voiceStudio()` | With `api.transcription.engine = 'voicestudio'`, `/v1/audio/transcriptions` (multipart rebuilt with `model=whisper-1` and the card's language) and `/v1/audio/speech` (JSON with `model=tts-1`) are forwarded to VoiceStudioRed's OpenAI-compatible API (`voiceStudioUrl` normalises the address) with its optional bearer key, and the answer is streamed back; the request log keeps audio answers as type and size |
@@ -353,12 +346,12 @@ These protect the user's configs and running sessions; keep them when changing c
 - Writes are atomic, keep symlinks (dotfiles), file mode and Unicode, and leave no temp files.
 - Clients first on the way down (remove settings, then stop the proxy); proxy first on the way up.
 - Never enable a client while nothing listens on the proxy port or the Codex port (one proxy serves both).
-- The built-in proxy stops with the app, so quitting waits for `Core.stop()`, which takes the clients off it first. They
+- The proxy stops with the app, so quitting waits for `Core.stop()`, which takes the clients off it first. They
   stay enabled with no `AppliedRecord`, and the next start puts the settings back even with `autoRepair` off.
-- Either proxy gives up its ports only after every client is off it, a restart from the app included: Codex sends its login in
+- The proxy gives up its ports only after every client is off it, a restart from the app included: Codex sends its login in
   plain text to whoever holds the port. If a config cannot be changed, the action is refused, and quitting asks.
-  A crash is not covered: nothing outside the app removes the settings then.
-- Never point a client at a plain-HTTP port (Codex) unless our service's main process is seen holding it.
+  After a crash `guard.ts` takes them off at once. A power cut is not covered: the settings stay until the app starts.
+- Never point a client at a plain-HTTP port (Codex) unless our own server listens on it.
 - Never start a service on a port another process holds; name the process and ask before stopping it.
 - Never touch a headroom the app did not start.
 - The agents' vault: a secret never goes into an MCP answer, an error, a log, a command line or (unencrypted) the
@@ -381,9 +374,10 @@ only read, in `rename.ts`, to carry an installation over:
 - On the first start without `~/.config/ai-desktop-proxy/state.json`, `state.json` and `tool-updates.json` are
   copied from `~/.config/claude-desktop-proxy` (dev builds) or `~/.config/Claude Desktop Proxy` (packaged), the
   app-managed RTK moves along, and `~/.local/bin/rtk` is re-pointed if it was our symlink. The old directory stays,
-  because an old proxy unit still loads its addon from there until it is replaced.
-- `claude-desktop-proxy.service` and `claude-desktop-proxy-headroom.service` count as ours (their main PIDs own
-  the ports); the proxy card shows **Apply** (`unit: legacy`), and setup or remove disables and deletes them.
+  as nothing in it is in the way.
+- `claude-desktop-proxy.service` is deleted on the first start, like the later mitmproxy service (`proxy/retire.ts`).
+  `claude-desktop-proxy-headroom.service` counts as ours; the compressor card shows **Apply** (`unit: legacy`), and setup or
+  remove disables and deletes it.
 - A backup with the old `.bak-claude-desktop-proxy` suffix counts as the pre-app copy, so no post-app backup is made
   under the new name; the Codex marker line written under the old name is still recognised and removed.
 - An old autostart entry is rewritten as `ai-desktop-proxy.desktop` and deleted.
@@ -394,12 +388,10 @@ only read, in `rename.ts`, to carry an installation over:
 
 ```json
 {
-  "proxyEngine": "mitmproxy",
-  "builtinOn": false,
+  "proxyOn": true,
   "logAgents": false,
   "proxyPort": 8877,
   "codexPort": 8878,
-  "caFile": "/home/me/.mitmproxy/mitmproxy-ca-cert.pem",
   "headroomUrl": "http://127.0.0.1:6767",
   "headroom": { "mode": "cache", "rpm": null, "logMessages": false, "extraArgs": "", "…": "see HeadroomOptions" },
   "autoRepair": true,
@@ -422,8 +414,11 @@ only read, in `rename.ts`, to carry an installation over:
 Missing headroom options are filled from defaults on load; a top-level `headroomLogMessages` from older
 versions moves into `headroom.logMessages`.
 
-The services' unit files are regenerated from these settings; the app compares them with what it would write and
-shows **Apply** when they differ (`unit: outdated`), or when the unit came from `legacy/cdp.sh` (`legacy`).
+`proxyOn` is false after **Stop**. `proxyEngine`, `builtinOn` and the top-level `caFile` of 0.3 and older are read once to
+set it and not written again.
+
+headroom's unit file is regenerated from these settings; the app compares them with what it would write and
+shows **Apply** when they differ (`unit: outdated`), or when the unit has its old name (`legacy`).
 
 ## App updater
 

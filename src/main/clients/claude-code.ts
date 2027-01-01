@@ -30,7 +30,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 /**
  * Claude Code reads `env` from ~/.claude/settings.json and passes it to the CLI,
  * including the one Claude Code Desktop starts. HTTPS_PROXY + NODE_EXTRA_CA_CERTS
- * route its API calls through mitmproxy; NO_PROXY keeps local services direct.
+ * route its API calls through our proxy; NO_PROXY keeps local services direct.
  */
 export class ClaudeCodeAdapter implements ClientAdapter {
   readonly id = 'claude-code'

@@ -51,21 +51,15 @@ describe('clientsStatus', () => {
 })
 
 describe('proxyStatus', () => {
-  const info = { engine: 'mitmproxy' as const, failure: null, port: 8877, codexPort: 8878, mitmdump: '/m', uv: '/uv', unit: 'current' as const, active: true, listening: true, codexListening: true, caExists: true, owner: { pid: 7, name: 'mitmdump' }, ours: true }
-  it('is ok when our service serves', () => {
-    expect(proxyStatus(info).health).toBe('ok')
-    expect(proxyStatus({ ...info, codexListening: false })).toMatchObject({ health: 'degraded' })
-  })
-  it('names a foreign process on the port', () => {
-    expect(proxyStatus({ ...info, ours: false, owner: { pid: 42, name: 'mitmdump' } }).detail).toMatch(/held by mitmdump \(pid 42\)/)
-  })
-  it('asks to migrate a legacy unit', () => {
-    expect(proxyStatus({ ...info, unit: 'legacy' })).toMatchObject({ health: 'degraded' })
+  const info = { failure: null, port: 8877, codexPort: 8878, listening: true, codexListening: true, caExists: true }
+  it('is ok while both ports are served', () => {
+    expect(proxyStatus(info)).toMatchObject({ health: 'ok' })
+    expect(proxyStatus({ ...info, codexListening: false }).health).toBe('degraded')
+    expect(proxyStatus({ ...info, caExists: false }).health).toBe('degraded')
   })
   it('explains why it is down', () => {
-    expect(proxyStatus({ ...info, listening: false, mitmdump: null }).detail).toMatch(/not installed/)
-    expect(proxyStatus({ ...info, listening: false, unit: 'missing' }).detail).toMatch(/not set up/)
-    expect(proxyStatus({ ...info, listening: false, active: false }).detail).toMatch(/stopped/)
+    expect(proxyStatus({ ...info, listening: false })).toEqual({ health: 'down', detail: 'the proxy is stopped' })
+    expect(proxyStatus({ ...info, listening: false, failure: 'port 8877 is held by x' }).detail).toMatch(/held by x/)
   })
 })
 

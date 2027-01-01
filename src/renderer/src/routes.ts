@@ -1,6 +1,6 @@
 /**
- * Which way requests travel right now, derived from the status: client → mitmproxy → headroom → provider, the
- * fallback straight from mitmproxy to the provider while headroom is down, and the direct path of clients that are
+ * Which way requests travel right now, derived from the status: client → proxy → headroom → provider, the
+ * fallback straight from proxy to the provider while headroom is down, and the direct path of clients that are
  * not routed (or whose settings the app removed because the proxy is down). Pure, so it is unit tested.
  */
 import type { AppStatus, ClientInfo, ToolInfo } from '@shared/ipc'
@@ -32,7 +32,7 @@ export function routeOf(client: ClientInfo, proxyUp: boolean, headroomUp: boolea
 
 export function flowState(status: AppStatus): FlowState {
   const proxyUp = !!status.proxyInfo?.listening
-  // degraded still answers (e.g. slow); only down means mitmproxy falls back.
+  // degraded still answers (e.g. slow); only down means proxy falls back.
   const headroomUp = status.compressor.health === 'ok' || status.compressor.health === 'degraded'
   const routes = status.clientList.map((c) => ({
     id: c.id, name: c.name, route: routeOf(c, proxyUp, headroomUp), provider: PROVIDER[c.id] ?? 'provider'

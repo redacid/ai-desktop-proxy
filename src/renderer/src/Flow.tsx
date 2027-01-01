@@ -20,7 +20,7 @@ interface Geometry { width: number; height: number; row: boolean; clients: Box[]
 /** One client's own paths. Lanes never share a line: each client talks only to its own provider. */
 interface Lane {
   toProxy: Pt[]; toHeadroom: Pt[]; toProvider: Pt[]
-  bypass: Pt[] // mitmproxy straight to the provider while headroom is down
+  bypass: Pt[] // proxy straight to the provider while headroom is down
   direct: Pt[] // the client straight to its provider, not through the proxy
   port: Pt // where the listener port is written
   y: number // the lane's line through the shared cards
@@ -98,8 +98,8 @@ const pathD = (pts: Pt[]): string => pts.map((p, i) => `${i ? 'L' : 'M'}${p[0]} 
 const KIND: Record<Route, Kind> = { compressed: 'main', uncompressed: 'bypass', direct: 'direct', none: 'direct' }
 
 /**
- * The request path, one lane per client app: client → its mitmproxy listener → headroom → that client's provider,
- * with the fallbacks (mitmproxy straight to the provider while headroom is down; the client going direct when it is
+ * The request path, one lane per client app: client → its proxy listener → headroom → that client's provider,
+ * with the fallbacks (proxy straight to the provider while headroom is down; the client going direct when it is
  * not routed) drawn around the shared cards. A request labelled with its client travels the lane in use and lights up
  * each card it passes through; clients take turns.
  */
@@ -109,9 +109,9 @@ export function Flow({ flow, clients, providers, ports, children }: {
   clients: React.ReactNode[]
   /** Each client's provider card, in the same order. */
   providers: React.ReactNode[]
-  /** Each client's mitmproxy listener, e.g. ":8877". */
+  /** Each client's proxy listener, e.g. ":8877". */
   ports: string[]
-  /** The shared cards: mitmproxy, headroom. */
+  /** The shared cards: proxy, headroom. */
   children: [React.ReactNode, React.ReactNode]
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)

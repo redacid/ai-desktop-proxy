@@ -74,8 +74,8 @@ api:
             pathType: Prefix
     tls: []
 
-# One volume for everything the app keeps: settings and API key, the subscriptions' logins, mitmproxy's CA,
-# headroom and mitmproxy installed from the interface, and their data. It is mounted as the container's HOME.
+# One volume for everything the app keeps: settings and API key, the subscriptions' logins, the proxy's CA,
+# headroom installed from the interface, and their data. It is mounted as the container's HOME.
 persistence:
   enabled: true
   existingClaim: ""

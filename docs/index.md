@@ -1,14 +1,14 @@
 # AI Desktop Proxy
 
-A Linux tray app that routes Claude Code and Codex through a local compression proxy (mitmproxy and headroom), so
+A Linux tray app that routes Claude Code and Codex through a local compression proxy (its own proxy and headroom), so
 your coding agents send fewer tokens. It also installs and connects optional tools that help agents use less
-context. Closing the window keeps the app in the tray; the proxy services keep running when you quit it.
+context. Closing the window keeps the app in the tray; quitting it stops the proxy, and agents then go straight to the provider.
 
 [![Overview with the proxy, compressor and connected clients](images/overview.png)](images/overview.png)
 
 ## How it works
 
-![Request path: Claude Code and Codex go through mitmdump and headroom to the provider; when headroom is down, mitmdump sends requests straight to the provider](images/request-path.svg)
+![Request path: Claude Code and Codex go through the proxy and headroom to the provider; when headroom is down, the proxy sends requests straight to the provider](images/request-path.svg)
 
 Claude Code reaches the proxy through `HTTPS_PROXY`, Codex through `openai_base_url`. API requests pass through
 headroom, which compresses them. If headroom is down, requests go straight to the provider, uncompressed, and your
@@ -22,13 +22,13 @@ Run as your normal desktop user on an x64 Linux distribution with systemd:
 curl -fsSL https://raw.githubusercontent.com/redacid/ai-desktop-proxy/main/install.sh | bash
 ```
 
-The script downloads the latest release, checks its checksum and installs it with mitmproxy, headroom and uv. See
+The script downloads the latest release, checks its checksum and installs it with headroom and uv. See
 [Install and update](install.md) for requirements, what it installs and how to uninstall.
 
 ## First run
 
 1. Open **AI Desktop Proxy** from the applications menu.
-2. On **Overview**, use **Set up & start** on the Proxy and Compressor cards.
+2. On **Overview**, use **Set up & start** on the Compressor card.
 3. Turn on **Claude Code** or **Codex**, then start a new client session.
 4. Open **Savings** to see what headroom compresses, **Tools** to add optional tools, and **Settings** for ports,
    headroom options, start at login and app updates.

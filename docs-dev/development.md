@@ -2,7 +2,7 @@
 
 ## Setup
 
-Linux, Node.js 22+, npm, Python 3 (addon tests). `make` with no target lists every target.
+Linux, Node.js 22+, npm, Python 3 (release and installer tests). `make` with no target lists every target.
 
 | Target | What |
 |---|---|
@@ -12,8 +12,7 @@ Linux, Node.js 22+, npm, Python 3 (addon tests). `make` with no target lists eve
 | `make run` / `make run-hidden` | Build, then start (window / tray only) |
 | `make typecheck` | `tsc` for the node and web projects |
 | `make test` | vitest unit tests (`src/**/*.test.ts`) |
-| `make test-addon` | Python tests for the mitmproxy addon (no mitmproxy needed) |
-| `make check` | typecheck + test + test-addon: run before every commit |
+| `make check` | typecheck + test + release and installer tests: run before every commit |
 | `make dist`, `dist-appimage`, `dist-deb` | electron-builder packages into `dist/`; default targets: AppImage, deb, rpm |
 | `make run-server` | Build, then start the server build on 127.0.0.1:8080 with `HOME=.server-home/` (set `ADP_WEB_PASSWORD`) |
 | `make image` | Build the container image (`IMAGE=…` to rename) |
@@ -30,7 +29,7 @@ src/shared/ipc.ts       IPC contract and every type crossing it
 src/main/               main process (see docs-dev/architecture.md)
 src/preload/            window.api over contextBridge
 src/renderer/           React UI (App.tsx, RecentRequests.tsx, messages.ts, styles.css)
-resources/              icons and the mitmproxy addon (shipped as extraResources)
+resources/              icons (shipped as extraResources)
   icon.png, icons/      app icon: 512 px and the NxN.png set electron-builder uses for Linux
   tray/                 tray icons per health (22 px + @2x, plus 16/24/32 sizes) and busy-N animation frames
   icon-src/             generated SVG sources, static and animated (SMIL)
@@ -51,7 +50,7 @@ touch your real `~/.claude`, systemd or network:
 - `ClaudeCodeAdapter`: symlinks, file mode, Unicode, `NO_PROXY` merge, conflicts, broken JSON, port moves.
 - `CodexAdapter`: byte-exact round trip with comments, old-port moves, foreign `openai_base_url` and `model_provider`,
   broken TOML, hand-edited lines, symlinks.
-- `cdp_addon.py` `plan()`: Codex to headroom, fallback to api.openai.com or chatgpt.com, Claude routes unchanged.
+- `proxy/route.ts`: Codex to headroom, fallback to api.openai.com or chatgpt.com, Claude to headroom or Anthropic.
 - `ClientManager`: enable refused without proxy, auto-restore, failsafe, suspend/resume.
 - `ProxyManager`/`HeadroomService` pieces: unit rendering and quoting, outdated/legacy detection, port owner.
 - `parseStatsHistory` against `examples/headroom-stats.json`; `parseFeed`/`detailFromFeed` and the renderer's
@@ -86,10 +85,10 @@ A container without a systemd user session can still drive the whole app:
    `show -p MainPID`), plus a `journalctl` that prints its log.
 2. Start Electron with Playwright (`_electron.launch`) under `xvfb-run`, with `HOME` and `XDG_CONFIG_HOME` pointing
    at a scratch directory, and replace `dialog.showMessageBox` with a stub that confirms.
-3. Click through: Install mitmproxy → Install headroom → switch Claude Code on → `curl` through the proxy →
+3. Click through: Install headroom → switch Claude Code on → `curl` through the proxy →
    Stop/Start → change the port in Settings, and assert on the scratch `settings.json`.
 
-Kill leftover `mitmdump`/`headroom` processes between runs; a stale one on the port makes the next run fail.
+Kill a leftover `headroom` process between runs; a stale one on the port makes the next run fail.
 
 The server build needs neither of these: it supervises the services itself. `make image`, then
 `docker run -e ADP_WEB_PASSWORD=… -p 127.0.0.1:8080:8080 ghcr.io/redacid/ai-desktop-proxy:dev` and drive it in a
@@ -120,8 +119,8 @@ values with `HELM_ARGS`, e.g. `make minikube-deploy HELM_ARGS='--set web.auth.pa
    record)`, `apply(env, previous)` returning an `AppliedRecord`, `remove(record, env)`. Follow the invariants in
    [architecture.md](architecture.md#invariants); reuse `fsutil.ts` for writes.
    A client that honours `HTTPS_PROXY` and a CA file follows `claude-code.ts`; one that only takes a base URL
-   follows `codex.ts` and needs a listener in `mitmdumpArgs` plus a route in `cdp_addon.py`'s `plan()`,
-   and the same in the built-in proxy (`proxy/server.ts`, `proxy/route.ts`).
+   follows `codex.ts` and needs a listener in `proxy/server.ts` plus a route in
+   `proxy/route.ts`. Add the adapter to `guard.ts` too, so a crash of the app does not leave it on a dead proxy.
 2. Register it in `index.ts` (`new ClientManager([new ClaudeCodeAdapter(), new CodexAdapter(), new YourAdapter()], store)`). The UI
    and tray list clients from status, so no UI change is needed.
 3. Add tests mirroring `claude-code.test.ts` or `codex.test.ts`.
@@ -131,7 +130,7 @@ values with `HELM_ARGS`, e.g. `make minikube-deploy HELM_ARGS='--set web.auth.pa
 
 Today headroom is wired directly (`HeadroomBackend`, `HeadroomService`). A second compressor means extracting a
 `CompressorBackend` interface (`health`, `stats`, `info`, `install`, `setup`, …) from those two, choosing the
-active one in settings, and passing its URL to the addon as `cdp_upstream`.
+active one in settings, and passing its URL to the proxy (`ProxyManager`).
 
 ## Changing the local API
 
@@ -252,7 +251,7 @@ and a development build cannot validate administrator authentication or distribu
 
 The root `install.sh` is a standalone Bash script served only from the `main` branch after changes have been merged.
 It supports `curl | bash` without a checkout or npm build. It only runs package-manager commands as root; uv,
-mitmproxy and headroom belong to the invoking desktop user. The release workflow uploads `SHA256SUMS` alongside
+headroom belongs to the invoking desktop user. The release workflow uploads `SHA256SUMS` alongside
 the packages and update metadata. The installer validates release names, URLs, package identity/version and SHA-256
 before passing the package to apt-get/dnf/zypper. Node's fallback distribution is checked against nodejs.org's
 SHASUMS256.txt; uv uses Astral's official installer. Tests replace commands in a temporary PATH and HOME; they

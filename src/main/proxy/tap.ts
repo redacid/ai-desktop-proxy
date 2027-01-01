@@ -7,7 +7,7 @@ import { clip, label, noteCall, RequestLog } from '../subscriptions/requestlog'
 import type { Listener } from './route'
 
 /**
- * The log of the agents' own requests, read from copies of what the built-in proxy passes on. Nothing here may fail
+ * The log of the agents' own requests, read from copies of what the proxy passes on. Nothing here may fail
  * or hold up a request: every entry point swallows its errors, and what is too large to read is skipped. Only model
  * requests are logged, and of their headers only the User-Agent, so never a login.
  */

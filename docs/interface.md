@@ -22,7 +22,7 @@ is not routed or the proxy is down. See [the request path](user-guide.md#overvie
 | Area | What it tells you | What to do |
 |---|---|---|
 | Claude Code, Codex | Whether the client is routed through the proxy, and which tools are active in it (green) or not (grey) | Switch a client on, then start a new client session to use the settings |
-| Proxy (mitmproxy or built in) | Whether [the proxy you chose](user-guide.md#which-proxy-to-use) is listening, and whether its service matches the current configuration | Install or set up on first use; Apply when outdated; Logs for diagnostics |
+| Proxy | Whether [the proxy](user-guide.md#the-proxy) is listening, and why not | Start, Restart, Stop; Logs for diagnostics |
 | Compressor (headroom) | Whether headroom answers and whether this app manages it | Start the app-managed service; an external service is reported and left alone |
 | Anthropic, OpenAI | Each client's provider, and which path that client's requests take | Nothing; it follows the other cards |
 | Restart / Stop / Remove | Controls for that service | Stop removes client routing before stopping the proxy. Remove also deletes the service unit |
@@ -98,7 +98,7 @@ For native Claude streams, **Answered by** shows the direct route and the report
 | Control | Meaning |
 |---|---|
 | Requests to the local API | Off by default. While on, the tab lists the latest requests to the API (last 10 minutes, at most 100), refreshed every 2 seconds; turning it off forgets them |
-| Claude Code and Codex | The same for what the agents themselves send, with limits of its own. Needs [the built-in proxy](user-guide.md#which-proxy-to-use); see [Requests of the agents](user-guide.md#requests-of-the-agents) |
+| Claude Code and Codex | The same for what the agents themselves send, with limits of its own. See [Requests of the agents](user-guide.md#requests-of-the-agents) |
 | Table | Time, client, endpoint, model asked, the subscription and model that answered it (proxy or direct), status, time taken, tokens in and out |
 | Row | Click for the request and the response, plus the functions offered and called |
 | Format and colour JSON | Indents and colours the bodies; off shows them as they came |

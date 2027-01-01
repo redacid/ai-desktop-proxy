@@ -1,7 +1,7 @@
 # Agent instructions
 
-Electron tray app (TypeScript, React, electron-vite) that routes AI coding clients through a local mitmproxy and
-a token compressor (headroom), and manages both as systemd user services. Linux only for now.
+Electron tray app (TypeScript, React, electron-vite) that routes AI coding clients through a local proxy of its own
+and a token compressor (headroom), which it manages as a systemd user service. Linux only for now.
 
 Read before changing code:
 - [docs-dev/architecture.md](docs-dev/architecture.md): modules, request path, client state machine, **invariants**

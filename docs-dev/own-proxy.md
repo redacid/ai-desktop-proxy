@@ -1,8 +1,8 @@
 # Design: the app's own proxy
 
-Written on 2027-01-01. Stages 1 and 2 are built: the proxy is a choice in Settings, and it can log the agents' requests. It is to replace `mitmdump` and `cdp_addon.py` with a proxy inside the app, so
-that the app sees the agents' requests and can later hand them to another agent. Why, and what failover needs, is in the
-[project plan](roadmap.md#own-proxy-and-failover-for-agents).
+Written on 2027-01-01. Stages 1 to 3 are built: it is the only proxy, and it can log the agents' requests. It replaced
+`mitmdump` and its addon `cdp_addon.py`, so that the app sees the agents' requests and can later hand them to another
+agent. Why, and what failover needs, is in the [project plan](roadmap.md#own-proxy-and-failover-for-agents).
 
 ## What it does
 
@@ -13,7 +13,7 @@ Two listeners on 127.0.0.1, on the ports used today:
 | Proxy port (8877) | Claude Code, by `HTTPS_PROXY` | `CONNECT api.anthropic.com:443` is decrypted with a certificate of ours. Any other host is a plain tunnel the proxy does not look into. A request without `CONNECT` gets 405 |
 | Codex port (8878) | Codex, by `openai_base_url` | Plain HTTP and WebSocket. Only `Host` 127.0.0.1 or localhost |
 
-Where a request goes stays as it is in `cdp_addon.py`, with its tests carried over: to headroom while its health check
+Where a request goes: to headroom while its health check
 answers, otherwise to `api.anthropic.com`, to `chatgpt.com/backend-api/codex` for a ChatGPT login, or to
 `api.openai.com`. One thing is new: when headroom refuses the connection, the request goes straight to the provider at
 once, not after the next health check.
@@ -42,11 +42,14 @@ The order stays: the proxy first on the way up, the clients first on the way dow
 
 - **Quit:** `before-quit` holds the quit until `ClientManager.suspendAll()`
   has taken our settings out of the clients and the listeners are closed. The next start puts them back.
-- **Open sessions** read the proxy's address when they start, so they lose their connection when the app quits. Quit
-  asks first when a client has a connection open, and says so.
+- **Open sessions** read the proxy's address when they start, so they lose their connection when the app quits. Quit,
+  Stop, an app update and a port change ask first when a client has a connection open or Codex has used its port since the app started: an idle Codex
+  session would send its login to whoever takes the port. Nothing holds the port after the app, so this stays a warning.
 - **App update:** the restart waits for requests being answered, up to a limit. Sessions then retry by themselves.
-- **Crash or power cut:** the clients' config still names the proxy. New sessions fail until the app starts, and it
-  starts at login only if that is turned on. Settings recommends *Start at login* next to the choice.
+- **Crash:** `guard.js`, a small process next to the desktop app, sees its stdin end and takes the clients off the
+  proxy, trying every 5 s until it works or the app runs again; the next start puts them back. It ignores the signals that end a session, as only the app's end counts.
+- **Power cut:** the clients' config still names the proxy. New sessions fail until the app starts, and it starts at
+  login only if that is turned on; Settings says so.
 - **Port taken:** as today, name the process and ask.
 
 The server build runs the proxy in its own process as well; `Supervisor` then only runs headroom, and the image no longer
@@ -70,34 +73,35 @@ On the Requests tab, next to the requests to the local API, with a filter by sou
 | File | Responsibility |
 |---|---|
 | `proxy/ca.ts` | Make, store and load the authority; make the server certificate |
-| `proxy/route.ts` | Where a request goes; replaces the addon's `plan()` |
+| `proxy/route.ts` | Where a request goes |
 | `proxy/server.ts` | The two listeners, tunnels, streaming, WebSocket |
 | `proxy/tap.ts` | Reads copies of bodies, events and frames into log entries and usage |
-| `proxy/builtin.ts` | Start, stop and state, over `server.ts`; `proxy/manager.ts` stays for mitmproxy until stage 3 |
+| `proxy/manager.ts` | Start, stop and state, over `server.ts` |
+| `proxy/retire.ts` | Removes the mitmproxy service of older versions |
+| `guard.ts` | Takes the clients off the proxy when the app dies |
 
 `ownsPort()` becomes "our own server is listening". The agents have a `RequestLog` of their own, so that they do not push
 the API's requests out; entries have a source field.
 
 ## Moving from mitmproxy
 
-The first release keeps mitmproxy as the default and offers the new proxy as a choice in Settings, as every request of
-both agents depends on it. Once it has proved itself it becomes the only one, and the mitmproxy code goes.
+0.3.0 and 0.3.1 offered the proxy as a choice next to mitmproxy. Since then the first start moves an installation over,
+without asking, as there is nothing left to choose:
 
-Switching, after a confirmation that names the steps:
+1. Take the clients off the proxy. If one cannot be taken off, stop here; the Proxy card says why, and **Start** or the
+   next start of the app tries again.
+2. Stop and delete `ai-desktop-proxy.service` (and `claude-desktop-proxy.service`) and `cdp_addon.py`. mitmproxy and
+   `~/.mitmproxy` stay, as the app may not be their only user.
+3. Start the proxy on the same ports.
+4. Put the clients back, now with the new authority in `NODE_EXTRA_CA_CERTS`, and show a notification.
 
-1. Take the clients off the proxy.
-2. Stop and remove `ai-desktop-proxy.service`. mitmproxy and `~/.mitmproxy` stay, as the app may not be their only user.
-3. Start the new proxy on the same ports.
-4. Put the clients back, now with the new authority in `NODE_EXTRA_CA_CERTS`.
-
-Claude Code sessions open at that moment know only the old authority and have to be restarted. Switching back is the
-same in reverse.
+Claude Code sessions open at that moment know only the old authority and have to be restarted.
 
 ## Stages
 
 1. The proxy, as a choice in Settings, with quitting and switching done safely. **Done.**
 2. The log of the agents' requests. **Done.**
-3. The default, then the only proxy; mitmproxy leaves the code, the image and the documentation.
+3. The only proxy; mitmproxy leaves the code, the image and the documentation. **Done.**
 4. Failover, with a design of its own.
 
 ## Tests
@@ -107,7 +111,7 @@ streamed answers arrive piece by piece; a client that hangs up stops the upstrea
 502 or ends the answer; large uploads do not pile up in memory; WebSocket frames split at any byte; a tunnel to another
 host stays unread; the log never holds a token; quitting waits for the clients.
 
-By hand before stage 3: Claude Code and Codex, command line and desktop, with Remote Control, long sessions, and the
+By hand, still to do in part: Claude Code and Codex, command line and desktop, with Remote Control, long sessions, and the
 server image.
 
 ## What the prototype showed

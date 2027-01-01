@@ -115,7 +115,7 @@ function Row({ req }: { req: RecentRequest }): React.JSX.Element {
     <>
       <tr className={open ? 'req open' : 'req'} onClick={() => void toggle()}>
         <td><span className="caret">{open ? '▾' : '▸'}</span> {time(req.timestamp)}</td>
-        <td title={req.model ?? undefined}>{shortModel(req.model)}</td>
+        <td className="model" title={req.model ?? undefined}>{shortModel(req.model)}</td>
         <td className="num">{int.format(req.inputTokensOriginal)} → {int.format(req.inputTokensOptimized)}</td>
         <td className="num saved-cell">{req.tokensSaved > 0 ? `${int.format(req.tokensSaved)} (${req.savingsPercent.toFixed(0)}%)` : '—'}</td>
         <td className="num" title="cache read / cache write / uncached input tokens">

@@ -1,4 +1,4 @@
-/** Where the built-in proxy sends a request. The same rules as resources/mitmproxy/cdp_addon.py. */
+/** Where the proxy sends a request. */
 
 export const ANTHROPIC_HOST = 'api.anthropic.com'
 export const OPENAI_HOST = 'api.openai.com'

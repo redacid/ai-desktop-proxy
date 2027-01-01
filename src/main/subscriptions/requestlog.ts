@@ -5,7 +5,7 @@ import type { ApiRequestEntry } from '@shared/ipc'
 /**
  * A request log, shown on the Requests tab while it is turned on: the latest requests, what they asked for,
  * which subscription and model answered (through the proxy or direct), and what went back. The API has one, and the
- * built-in proxy another for the agents' own requests (proxy/tap.ts). Memory only, never
+ * proxy another for the agents' own requests (proxy/tap.ts). Memory only, never
  * written to disk; turning it off drops it. No headers but the client's User-Agent are kept, so never the key.
  */
 

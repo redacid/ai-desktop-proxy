@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { writeTextAtomic } from '../fsutil'
 
 /**
- * The built-in proxy's certificates. Claude Code trusts the authority through NODE_EXTRA_CA_CERTS only; the system
+ * The proxy's certificates. Claude Code trusts the authority through NODE_EXTRA_CA_CERTS only; the system
  * trust store is never changed. A name constraint limits it to the hosts the proxy decrypts, so its key is of no use
  * for any other site. Certificates are written as DER here because Node can read but not create them.
  */
