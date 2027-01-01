@@ -83,9 +83,10 @@ const within = <T>(ms: number, work: Promise<T>, otherwise: T): Promise<T> =>
 
 /** Ends the app's work; false when the user chose to stay because a client still points at the built-in proxy. */
 async function leave(graceMs: number): Promise<boolean> {
-  const stuck = await within(STOP_LIMIT_MS, core.releaseClients(), [])
-  if (stuck.length && !(await confirm('Quit anyway?',
-    `The proxy settings could not be removed from ${stuck.join(', ')}. After quitting, it keeps sending requests, with its login, to a port this app no longer holds and another program could take. Check its config file first.`, 'Quit anyway'))) {
+  // null: no answer in time or an error, so the settings may still be there.
+  const stuck = await within<string[] | null>(STOP_LIMIT_MS, core.releaseClients().catch(() => null), null)
+  if (stuck?.length !== 0 && !(await confirm('Quit anyway?',
+    `The proxy settings could not be removed from ${stuck?.join(', ') ?? 'the agents'}. After quitting, such an agent keeps sending requests, with its login, to a port this app no longer holds and another program could take. Check the config file first.`, 'Quit anyway'))) {
     stopping = quitting = false
     await core.keepClients()
     return false

@@ -111,11 +111,25 @@ describe('built-in proxy in the app', () => {
     }
     const settings = await core.getSettings()
     const [port] = await freePorts()
-    expect((await core.saveSettings({ ...settings, proxyPort: port })).error).toMatch(/ports did not change/)
-    expect((await core.saveSettings({ ...settings, proxyEngine: 'mitmproxy' })).error).toMatch(/did not switch/)
+    expect((await core.saveSettings({ ...settings, proxyPort: port })).error).toMatch(/nothing was saved/)
+    expect((await core.saveSettings({ ...settings, proxyEngine: 'mitmproxy', proxyPort: port })).error).toMatch(/nothing was saved/)
     expect(core.store.settings).toMatchObject({ proxyEngine: 'builtin', proxyPort: ports[0] })
     expect(await isPortListening(ports[0])).toBe(true)
     expect(await core.releaseClients()).toEqual(['Claude Code'])
+    adapter.locked = false
+  }, 20_000)
+
+  it('does not stop or replace mitmproxy while a client cannot be taken off', async () => {
+    const adapter = client()
+    core = make(adapter)
+    await core.start(60_000)
+    await core.store.updateClient('claude-code', { enabled: true })
+    adapter.locked = true
+    for (const action of ['stop', 'remove'] as const) expect((await core.proxyAction(action)).error).toMatch(/keeps running/)
+    const [port] = await freePorts()
+    const result = await core.saveSettings({ ...(await core.getSettings()), proxyEngine: 'builtin', proxyPort: port })
+    expect(result.error).toMatch(/nothing was saved/)
+    expect(core.store.settings).toMatchObject({ proxyEngine: 'mitmproxy', proxyPort: ports[0] })
     adapter.locked = false
   }, 20_000)
 

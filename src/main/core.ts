@@ -393,6 +393,10 @@ export class Core extends EventEmitter {
       }
       case 'setup':
       case 'restart': // setup rewrites the unit too, so a restart also applies changed settings
+        if ((await proxy.info()).active) {
+          const stuck = await this.takeClientsOff()
+          if (stuck) return stuck
+        }
         await proxy.setup()
         break
       case 'start':
@@ -411,7 +415,8 @@ export class Core extends EventEmitter {
           if (!ok) return ''
         }
         // Clients first, so none of them points at a proxy that is gone.
-        await clients.suspendAll()
+        const stuck = await this.takeClientsOff()
+        if (stuck) return stuck
         await (action === 'stop' ? proxy.stop() : proxy.remove())
         break
       }
@@ -462,12 +467,10 @@ export class Core extends EventEmitter {
         `Stops the proxy inside this app${old.mitmdump ? `, then creates and starts the systemd user service ai-desktop-proxy.service on 127.0.0.1:${proxyPort} and :${codexPort}` : '. mitmproxy is not installed: install it from Overview'}.${restart}`, 'Switch')
   }
 
-  /** Clients off, the old proxy away, the new one up. Putting the clients back is the caller's part. */
-  private async switchProxy(to: ProxyEngine): Promise<string | null> {
+  /** The old proxy away, the new one up. Taking the clients off and putting them back is the caller's part. */
+  private async switchProxy(to: ProxyEngine): Promise<void> {
     const { store, builtin, mitmproxy } = this
     const old = await mitmproxy.info()
-    const stuck = await this.takeClientsOff()
-    if (stuck) return stuck
     if (to === 'builtin') {
       if (old.unit !== 'missing') await mitmproxy.remove()
       await store.update({ proxyEngine: to, builtinOn: true })
@@ -477,7 +480,6 @@ export class Core extends EventEmitter {
       await store.update({ proxyEngine: to, builtinOn: false })
       if (old.mitmdump) await mitmproxy.setup()
     }
-    return null
   }
 
   proxyAction(action: ProxyAction): Promise<ActionResult> {
@@ -727,6 +729,14 @@ export class Core extends EventEmitter {
 
       const before = { ...store.settings }
       const [proxyInfo, headroomInfo] = await Promise.all([this.proxyInfo(), headroomService.info()])
+      const urlChanged = before.headroomUrl !== next.headroomUrl
+      const portsChanged = before.proxyPort !== next.proxyPort || before.codexPort !== next.codexPort
+      const inUse = this.usesBuiltin ? before.builtinOn : proxyInfo.unit !== 'missing'
+      // The built-in proxy reads the headroom URL anew for each request; mitmdump has to restart.
+      const restarts = !switching && inUse && (portsChanged || (urlChanged && !this.usesBuiltin))
+      // No client may point at a port the proxy is leaving. Before saving, while the old ports still count.
+      const stuck = switching || restarts ? await this.takeClientsOff() : null
+      if (stuck) return `nothing was saved: ${stuck}`
       await store.update({
         proxyPort: next.proxyPort,
         codexPort: next.codexPort,
@@ -737,36 +747,26 @@ export class Core extends EventEmitter {
       })
       await this.opts.autostart?.set(next.autostart)
 
-      const urlChanged = before.headroomUrl !== next.headroomUrl
       const unitArgs = (o: typeof next.headroom): string => JSON.stringify([headroomArgs(o), headroomEnv(o)])
       const headroomArgsChanged = urlChanged || unitArgs(before.headroom) !== unitArgs(next.headroom)
       if (headroomArgsChanged && headroomInfo.unit !== 'missing') {
         if (localEndpoint(next.headroomUrl)) {
           const err = await this.withPortCheck(async () => (await headroomService.setup(), null))
-          if (err) return `settings saved, but headroom did not move: ${err}`
+          if (err) {
+            await clients.resume()
+            return `settings saved, but headroom did not move: ${err}`
+          }
         } else {
           await headroomService.stop() // the URL now points elsewhere; our service is not used
         }
       }
       if (switching) {
-        const err = await this.withPortCheck(() => this.switchProxy(next.proxyEngine), async () => (await this.startProxy(), null))
+        const err = await this.withPortCheck(async () => (await this.switchProxy(next.proxyEngine), null), async () => (await this.startProxy(), null))
         if (before.checkIntervalSec !== next.checkIntervalSec) clients.start()
         await clients.resume()
-        return err && `the other settings are saved, but the proxy did not switch: ${err}`
+        return err && `settings saved, but the proxy did not start: ${err}`
       }
-      const portsChanged = before.proxyPort !== next.proxyPort || before.codexPort !== next.codexPort
-      // No client may point at a port the proxy is leaving; resume() below re-points them.
-      const inUse = this.usesBuiltin ? store.settings.builtinOn : proxyInfo.unit !== 'missing'
-      if (portsChanged && inUse) {
-        const stuck = this.usesBuiltin ? await this.takeClientsOff() : (await clients.suspendAll(), null)
-        if (stuck) {
-          await store.update({ proxyPort: before.proxyPort, codexPort: before.codexPort })
-          await clients.resume()
-          return `the other settings are saved, but the ports did not change: ${stuck}`
-        }
-      }
-      // The built-in proxy reads the headroom URL anew for each request.
-      if ((portsChanged || (urlChanged && !this.usesBuiltin)) && inUse) {
+      if (restarts) {
         const err = await this.withPortCheck(async () => (await this.startProxy(), null))
         if (err) return `settings saved, but the proxy did not restart: ${err}`
       }
