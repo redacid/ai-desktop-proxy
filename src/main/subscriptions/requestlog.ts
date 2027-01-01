@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto'
 import type { ApiRequestEntry } from '@shared/ipc'
 
 /**
- * The API's request log, shown on the API tab while it is turned on: the latest requests, what they asked for,
- * which subscription and model answered (through the proxy or direct), and what went back. Memory only, never
+ * A request log, shown on the Requests tab while it is turned on: the latest requests, what they asked for,
+ * which subscription and model answered (through the proxy or direct), and what went back. The API has one, and the
+ * built-in proxy another for the agents' own requests (proxy/tap.ts). Memory only, never
  * written to disk; turning it off drops it. No headers but the client's User-Agent are kept, so never the key.
  */
 
@@ -43,12 +44,12 @@ export class RequestLog {
   }
 
   /** A new entry for a request (null while the log is off); later fields are filled in as the request goes. */
-  begin(method: string, path: string, client: string | null): ApiRequestEntry | null {
+  begin(method: string, path: string, client: string | null, source: ApiRequestEntry['source'] = 'api'): ApiRequestEntry | null {
     if (!this.on) return null
     const entry: ApiRequestEntry = {
-      id: randomUUID(), at: new Date(this.now()).toISOString(), method, path, client,
+      id: randomUUID(), source, at: new Date(this.now()).toISOString(), method, path, client,
       model: null, subscription: null, ranModel: null, via: null, stream: false, tools: 0, resumed: false,
-      status: null, ms: null, finish: null, toolCalls: [], inputTokens: null, outputTokens: null,
+      status: null, ms: null, finish: null, toolCalls: [], answerId: null, continues: null, inputTokens: null, outputTokens: null,
       request: '', requestChars: 0, response: '', responseChars: 0
     }
     this.entries.push(entry)

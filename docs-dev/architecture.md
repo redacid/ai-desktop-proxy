@@ -112,6 +112,7 @@ port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is invo
 | `proxy/manager.ts` | `ProxyManager`: find/install mitmdump, render the unit, set up/start/stop/remove, wait until serving |
 | `proxy/builtin.ts` | `BuiltinProxy`: runs the built-in proxy instead of mitmdump (`proxyEngine: 'builtin'`), checks headroom's `/health` every 5 s, keeps its log in memory |
 | `proxy/server.ts` | `ProxyServer`: the two listeners, TLS for `api.anthropic.com`, blind tunnels, streaming, WebSocket. A refused connection to headroom sends the request to the provider at once |
+| `proxy/tap.ts` | `AgentLog`: entries of the agents' model requests, read from copies of bodies (gzip, br, zstd undone), events and WebSocket frames. `FrameReader` follows every Codex socket even while the log is off, so it can be turned on later. Errors here never reach the request |
 | `proxy/route.ts` | Where a request goes; the same rules as `cdp_addon.py`, change both |
 | `proxy/ca.ts` | The built-in proxy's authority in `<userData>/proxy-ca/` (limited by a name constraint) and server certificate, written as DER |
 | `proxy/systemd.ts` | Unit rendering with systemd-safe quoting; `systemctl --user` / `journalctl --user` wrapper |
@@ -129,7 +130,7 @@ port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is invo
 | `subscriptions/responses.ts` | OpenAI Responses format (`/v1/responses`): input items to `ChatTurn`s; function, free-form (`custom`, as a one-argument `input` function) and namespaced tools (`additional_tools` items; non-default namespaces offered as `<ns>__<name>`, called back with `namespace`); answer as a response or its event stream |
 | `subscriptions/wire.ts` | `Writer` (how a format writes text, the end and errors), JSON and SSE helpers, shared image and name checks |
 | `subscriptions/bridge.ts` | `ToolBridge`: function calling (`tools`) through an MCP server per tool process at `/mcp/<token>`; holds the model's calls until the caller sends their results, stops idle sessions; moves paths in the tool's own temporary folder to the caller's working folder (`callerFolder`) |
-| `subscriptions/requestlog.ts` | `RequestLog`: the request log on the Requests tab (`RequestLog.tsx`), in memory only (last 10 minutes, at most 100, bodies cut at 256 KiB), off by default (`api.logRequests`); `noteRoute` records the model a request ran with and proxy or direct, through an `AsyncLocalStorage` that `ApiServer.handle` sets per request |
+| `subscriptions/requestlog.ts` | `RequestLog`: the request log on the Requests tab (`RequestLog.tsx`), in memory only (last 10 minutes, at most 100, bodies cut at 256 KiB), off by default (`api.logRequests`); `noteRoute` records the model a request ran with and proxy or direct, through an `AsyncLocalStorage` that `ApiServer.handle` sets per request. The built-in proxy has a second one for the agents (`logAgents`) |
 | `subscriptions/whisper.ts` | `POST /v1/audio/transcriptions`: faster-whisper (`WHISPER_PACKAGE`, pinned, with PyAV pinned below 19 in `WHISPER_AV`, which dropped an argument faster-whisper 1.2.1 passes) run by `uv run --with` with an inline script, one process per request and one request at a time, on a temporary copy of the upload (multipart parsed with `Request.formData()`); model, device (`cpu` int8 with `cpu_threads`, or `cuda` float16 with pip's cuBLAS/cuDNN, which the script puts on `LD_LIBRARY_PATH` and re-execs itself for), threads and a language that overrides the request's come from `api.transcription` on the API tab; `Core.prepareWhisper` fetches the packages and model after a confirmation when transcription is turned on or the model or device changes, and refuses CUDA when `nvidia-smi` names no GPU (`Core.hardware`, also shown on the card); `formatTranscript` gives OpenAI's json/text/srt/vtt/verbose_json |
 | `subscriptions/piper.ts` | `POST /v1/audio/speech` with the local engine: Piper (`PIPER_PACKAGE`, pinned) run by `uv run --with` with an inline script on a temporary text file, one text at a time, with the voice from `api.transcription.voice` loaded from `<userData>/piper` (downloaded by `Core.preparePiper` with `piper_tts.download_voices` after a confirmation); WAV is converted with ffmpeg for the other OpenAI formats |
 | `server.ts` `voiceStudio()` | With `api.transcription.engine = 'voicestudio'`, `/v1/audio/transcriptions` (multipart rebuilt with `model=whisper-1` and the card's language) and `/v1/audio/speech` (JSON with `model=tts-1`) are forwarded to VoiceStudioRed's OpenAI-compatible API (`voiceStudioUrl` normalises the address) with its optional bearer key, and the answer is streamed back; the request log keeps audio answers as type and size |
@@ -215,7 +216,8 @@ The request log (`api.logRequests`) starts an entry in `ApiServer.handle` for ev
 `/v1/openapi.json`, keyed by the response in a `WeakMap`: `read` keeps the body, `body` the model and stream flag,
 `target` the subscription, `serve` the functions, answer and tokens, and `res.write`/`res.end` are wrapped to keep
 what goes back and the status when the response closes. No header but User-Agent is kept, so never the key. The
-bridge's `/mcp/` calls are not logged. The renderer polls `api:requests` every 2 s while the switch is on. `jsonview.ts` turns a body into
+bridge's `/mcp/` calls are not logged. The renderer polls `api:requests` every 2 s while the switch is on. The list comes without bodies; an opened row asks for its own
+(`requests:bodies`). `jsonview.ts` turns a body into
 pretty-printed tokens (key, string, number, literal, punctuation) for colouring, per `data:` line for server-sent
 events. It reads the text token by token instead of with `JSON.parse`, so a body cut at the limit is formatted up to
 the cut; text that is not JSON (or events) gets null and is shown as it came; the two
@@ -394,6 +396,7 @@ only read, in `rename.ts`, to carry an installation over:
 {
   "proxyEngine": "mitmproxy",
   "builtinOn": false,
+  "logAgents": false,
   "proxyPort": 8877,
   "codexPort": 8878,
   "caFile": "/home/me/.mitmproxy/mitmproxy-ca-cert.pem",

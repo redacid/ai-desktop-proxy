@@ -42,6 +42,8 @@ export interface Settings {
   proxyEngine: ProxyEngine
   /** The built-in proxy starts with the app: false after Stop. */
   builtinOn: boolean
+  /** Keep the agents' latest requests in memory for the Requests tab (proxy/tap.ts). */
+  logAgents: boolean
   /** The listener for Codex (upstream api.openai.com). */
   codexPort: number
   /** mitmproxy's CA; clients get `AppStore.caFile`. */
@@ -61,6 +63,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   proxyEngine: 'mitmproxy',
   builtinOn: false,
+  logAgents: false,
   proxyPort: DEFAULT_PORT,
   codexPort: DEFAULT_CODEX_PORT,
   caFile: DEFAULT_CA_FILE,

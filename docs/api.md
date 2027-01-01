@@ -347,7 +347,7 @@ The request log shows audio answers by type and size.
 
 ### Request log
 
-Turn on **Request log** on the **Requests** tab to see what goes through the API. Each row is one request:
+Turn on **Requests to the local API** on the **Requests** tab to see what goes through the API. Each row is one request:
 its time, the client (from its User-Agent), the endpoint, the model it asked for, which subscription and model
 answered it (after the default model from the API tab and the Codex fallback) and whether that tool's own traffic
 went through the proxy or direct, the status, how long it took and the tokens in and out. Click a row for the

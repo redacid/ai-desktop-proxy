@@ -337,9 +337,15 @@ export type WhisperDevice = 'cpu' | 'cuda'
 /** faster-whisper model names, smallest first. */
 export type WhisperModel = 'tiny' | 'base' | 'small' | 'medium' | 'large-v3' | 'large-v3-turbo'
 
-/** One request to the API in the request log. Bodies are cut to 256 KiB; the *Chars fields give the full size. */
+export type RequestBodies = Pick<ApiRequestEntry, 'request' | 'response'>
+export type RequestSummary = Omit<ApiRequestEntry, keyof RequestBodies>
+/** `available`: the built-in proxy is in use; mitmproxy's traffic cannot be seen. */
+export interface AgentLogState { on: boolean; available: boolean }
+
+/** One request in a request log: to the API, or an agent's own seen by the built-in proxy. Bodies are cut to 256 KiB; the *Chars fields give the full size. */
 export interface ApiRequestEntry {
   id: string
+  source: 'api' | 'claude' | 'codex'
   /** ISO time the request came in. */
   at: string
   method: string
@@ -351,8 +357,8 @@ export interface ApiRequestEntry {
   subscription: SubscriptionId | null
   /** The model the tool ran with (after the API tab's default and the Codex fallback); null when no tool ran. */
   ranModel: string | null
-  /** Whether the tool's own requests went through mitmproxy or straight to the provider. */
-  via: 'proxy' | 'direct' | 'local' | null
+  /** API: whether the tool's own requests went through the proxy or straight to the provider. Agents: headroom or direct. */
+  via: 'proxy' | 'headroom' | 'direct' | 'local' | null
   stream: boolean
   /** Functions the caller offered. */
   tools: number
@@ -364,6 +370,9 @@ export interface ApiRequestEntry {
   finish: string | null
   /** Names of the functions the answer called. */
   toolCalls: string[]
+  /** The provider's id of the answer, and of the earlier answer an agent's request goes on from. */
+  answerId: string | null
+  continues: string | null
   inputTokens: number | null
   outputTokens: number | null
   request: string
@@ -460,6 +469,8 @@ export const IPC = {
   apiAction: 'api:action',
   apiChanged: 'api:changed',
   apiRequests: 'api:requests',
+  requestBodies: 'requests:bodies',
+  agentLog: 'requests:agents',
   getRules: 'rules:get',
   saveRules: 'rules:save',
   /** Server build only (web interface): a confirmation the main process waits for, and its answer. */
@@ -521,7 +532,11 @@ export interface Api {
   apiAction(action: ApiAction): Promise<{ ok: boolean; error?: string; state: ApiState }>
   onApi(listener: (state: ApiState) => void): () => void
   /** The request log, newest first; empty while it is off. */
-  apiRequests(): Promise<ApiRequestEntry[]>
+  /** Both logs, newest first, without the bodies: an agent's are large and the tab asks every 2 s. */
+  apiRequests(): Promise<RequestSummary[]>
+  requestBodies(id: string): Promise<RequestBodies | null>
+  /** The log of the agents' own requests; `on` turns it on or off. */
+  agentLog(on?: boolean): Promise<AgentLogState>
 }
 
 export interface UpdatePreferences { autoCheck: boolean; autoDownload: boolean }

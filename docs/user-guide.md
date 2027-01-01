@@ -21,7 +21,7 @@ The window has six tabs:
 | Savings | headroom savings and recent requests |
 | Tools | Optional tools and their updates, see [Tools](tools.md) |
 | API | The local OpenAI-compatible API and the subscription logins behind it, see [Local API](api.md) |
-| Requests | [Local API request log](api.md#request-log), including native Claude streams. Savings shows only headroom traffic. |
+| Requests | [Requests of the agents](#requests-of-the-agents) and the [local API's request log](api.md#request-log), including native Claude streams. Savings shows only headroom traffic. |
 | Settings | App and headroom settings |
 
 Errors and the Install log stay visible on every tab, and a running tool action keeps going when you switch tabs.
@@ -130,6 +130,21 @@ Message bodies exist only when headroom runs with `--log-messages`. For headroom
 **Keep request bodies** in Settings → headroom (the service restarts). For your own headroom, start it with `--log-messages`
 or `HEADROOM_LOG_MESSAGES=1`. Without it the table still shows the metrics. headroom keeps only its most recent
 requests in memory, so an older row may say it is no longer available.
+
+### Requests of the agents
+
+With [the built-in proxy](#which-proxy-to-use), **Requests → Claude Code and Codex** shows what the agents send to their
+models and what comes back, Codex's WebSocket included. It is off by default and can be turned on while sessions are open.
+
+- **Answered by** names the model that answered and whether the request went through headroom or direct. **Tokens in**
+  counts everything the model read, also what the provider's cache served.
+- Agents send only what is new after the first request. Such an entry is marked **continued**; open it and press
+  **Show that request** for the one it goes on from.
+- A request the provider refused, for example for a used-up limit, shows its status in red.
+- Requests the local API makes through its own Claude Code and Codex are listed too, when they go through the proxy.
+
+The entries hold your prompts and code, and any secret an agent read. They stay in memory, for the last 10 minutes and at
+most 100 requests, and bodies are cut at 256 KiB. Logins are never kept. Turning the log off or quitting forgets them.
 
 ## Keeping clients safe
 

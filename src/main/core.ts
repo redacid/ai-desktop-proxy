@@ -13,9 +13,12 @@ import {
   type CheckProgress,
   type ClientInfo,
   type CompressorAction,
+  type AgentLogState,
+  type ApiRequestEntry,
   type ProxyAction,
   type ProxyEngine,
   type ProxyInfo,
+  type RequestSummary,
   type SubscriptionId,
   type ToolAction,
   type ToolActionResult,
@@ -34,6 +37,7 @@ import { approveToolAction, ToolManager } from './integrations/tools'
 import { run as defaultRun, runStreaming, type Runner } from './proxy/exec'
 import { BuiltinProxy } from './proxy/builtin'
 import { caFileIn } from './proxy/ca'
+import { AgentLog } from './proxy/tap'
 import { defaultUnitFile, ProxyManager } from './proxy/manager'
 import { findUv, portOwner, PortTakenError, userUnitFile, which } from './proxy/tools'
 import { buildProxyEnv, isPortListening } from './proxy-env'
@@ -101,6 +105,7 @@ export class Core extends EventEmitter {
   /** mitmdump as a service, and the proxy inside the app; `store.settings.proxyEngine` says which one is used. */
   private readonly mitmproxy: ProxyManager
   private readonly builtin: BuiltinProxy
+  private readonly agentLog = new AgentLog()
   readonly headroomService: HeadroomService
   readonly clients: ClientManager
   /** The clients are the API's tools (server build). */
@@ -137,7 +142,7 @@ export class Core extends EventEmitter {
         headroomUrl: () => store.settings.headroomUrl
       })
       : null
-    this.builtin = new BuiltinProxy({ settings: () => store.settings, caFile: caFileIn(opts.userData), runner })
+    this.builtin = new BuiltinProxy({ settings: () => store.settings, caFile: caFileIn(opts.userData), runner, agents: this.agentLog })
     this.mitmproxy = new ProxyManager(() => store.settings, {
       unitFile: defaultUnitFile(),
       addonSource: opts.resource('mitmproxy', 'cdp_addon.py'),
@@ -274,6 +279,7 @@ export class Core extends EventEmitter {
     })
     void this.vault.start().catch((err) => console.error("Opening the agents' vault failed:", err))
     void this.subscriptionApi.apply().catch((err) => console.error('Starting the API failed:', err))
+    this.agentLog.log.enabled = this.store.settings.logAgents
     // Before the clients: their checks put the proxy's settings back only while it serves.
     if (this.usesBuiltin && this.store.settings.builtinOn) {
       await this.builtin.start().catch((err) => console.error('Starting the built-in proxy failed:', err))
@@ -776,6 +782,19 @@ export class Core extends EventEmitter {
     })
   }
 
+  /** The API's and the agents' logs together, newest first. */
+  private requests(): ApiRequestEntry[] {
+    return [...this.subscriptionApi.server.log.list(), ...this.agentLog.log.list()].sort((a, b) => b.at.localeCompare(a.at))
+  }
+
+  private async setAgentLog(on?: boolean): Promise<AgentLogState> {
+    if (typeof on === 'boolean') {
+      await this.store.update({ logAgents: on })
+      this.agentLog.log.enabled = on
+    }
+    return { on: this.agentLog.log.enabled, available: this.usesBuiltin }
+  }
+
   /** The request/response channels of `src/shared/ipc.ts` (app updates aside), for ipcMain or the web server. */
   handlers(): Record<string, Handler> {
     const h: Record<string, (ctx: { progress: (p: CheckProgress) => void }, ...args: any[]) => unknown> = {
@@ -802,7 +821,12 @@ export class Core extends EventEmitter {
       [IPC.getApi]: () => this.subscriptionApi.state(true),
       [IPC.saveApi]: (_c, s: ApiSettings) => this.saveApi(s),
       [IPC.apiAction]: (_c, a: ApiAction) => this.apiAction(a),
-      [IPC.apiRequests]: () => this.subscriptionApi.server.log.list()
+      [IPC.apiRequests]: (): RequestSummary[] => this.requests().map(({ request: _q, response: _r, ...rest }) => rest),
+      [IPC.requestBodies]: (_c, id: string) => {
+        const e = this.requests().find((r) => r.id === id)
+        return e ? { request: e.request, response: e.response } : null
+      },
+      [IPC.agentLog]: (_c, on?: boolean) => this.setAgentLog(on)
     }
     return h as Record<string, Handler>
   }

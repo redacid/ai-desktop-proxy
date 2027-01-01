@@ -1,5 +1,5 @@
 import type { ApiRequestEntry } from '@shared/ipc'
-import { anthropicLogObserver } from './anthropic-log'
+import { logObserver } from './anthropic-log'
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http'
 import { request } from 'node:https'
 import { pipeline } from 'node:stream/promises'
@@ -44,7 +44,7 @@ export async function forwardAnthropic(req: IncomingMessage, res: ServerResponse
     res.writeHead(status, responseHeaders)
     res.flushHeaders()
     if (entry && status === 200 && (!upstream.headers['content-encoding'] || upstream.headers['content-encoding'] === 'identity')) {
-      const observer = anthropicLogObserver(entry, upstream.headers['content-type']?.split(';')[0].trim().toLowerCase() ?? '')
+      const observer = logObserver(entry, upstream.headers['content-type']?.split(';')[0].trim().toLowerCase() ?? '')
       if (observer) {
         upstream.on('data', (chunk: Buffer) => observer.write(chunk))
         upstream.once('end', () => observer.end())

@@ -3,7 +3,7 @@
 ## Own proxy and failover for agents
 
 Direction set on 2027-01-01. The proxy comes first, as failover needs it: [own-proxy.md](own-proxy.md) has its design
-and stages, of which the first is built. Failover is not designed yet.
+and stages, of which the first two are built. Failover is not designed yet.
 
 ### Own proxy instead of mitmproxy
 

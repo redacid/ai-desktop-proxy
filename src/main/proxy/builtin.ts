@@ -17,6 +17,7 @@ export interface BuiltinProxyDeps {
   runner: Runner
   healthy?: (url: string) => Promise<boolean>
   provider?: ProxyServerDeps['provider']
+  agents?: ProxyServerDeps['agents']
 }
 
 async function answersHealth(url: string): Promise<boolean> {
@@ -66,7 +67,8 @@ export class BuiltinProxy {
         authority: await loadAuthority(dirname(this.deps.caFile), [ANTHROPIC_HOST]),
         compressor: () => (this.compressorUp ? this.deps.settings().headroomUrl : null),
         log: this.log,
-        provider: this.deps.provider
+        provider: this.deps.provider,
+        agents: this.deps.agents
       })
       await this.checkCompressor()
       await this.stop() // as late as possible, so the ports are free only for a moment

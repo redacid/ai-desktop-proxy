@@ -4,6 +4,7 @@ import { connect, type Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { createSecureContext, TLSSocket, type SecureContext } from 'node:tls'
 import { createServerCertificate, LEAF_DAYS, type Authority } from './ca'
+import type { AgentLog } from './tap'
 import { ANTHROPIC_HOST, compressorTarget, providerTarget, type Listener, type Target } from './route'
 
 /**
@@ -33,12 +34,16 @@ export interface ProxyServerDeps {
   log: (line: string) => void
   /** Redirects provider addresses; for tests. */
   provider?: (t: Target) => Target
+  /** Reads copies of the agents' model requests. */
+  agents?: AgentLog
 }
 
 function passedOn(raw: string[], host: string | null, upgrade = false): string[] {
   const out: string[] = []
   for (let i = 0; i < raw.length; i += 2) {
     const key = raw[i].toLowerCase()
+    // Without extensions frames are not compressed, so the log can read them (tap.ts).
+    if (upgrade && host && key === 'sec-websocket-extensions') continue
     if (HOP_HEADERS.has(key) && !(upgrade && key === 'connection')) continue
     out.push(raw[i], key === 'host' && host ? host : raw[i + 1])
   }
@@ -190,8 +195,10 @@ export class ProxyServer {
   private forward(listener: Listener, req: IncomingMessage, res: ServerResponse): void {
     this.answering++
     let up: ClientRequest | null = null
+    const tap = this.deps.agents?.http(listener, req) ?? null
     res.once('close', () => {
       this.answering--
+      tap?.close(res.writableFinished)
       if (!res.writableFinished) up?.destroy() // the client hung up
     })
     req.on('error', () => up?.destroy())
@@ -199,11 +206,15 @@ export class ProxyServer {
     const { first, direct } = this.targets(listener, req)
 
     const send = (t: Target, otherwise: Target | null): void => {
+      tap?.route(otherwise ? 'headroom' : 'direct')
       const upstream = this.open(t, req, false)
       up = upstream
       // The body waits for the connection, so that it is still whole when the compressor refuses it.
       upstream.once('socket', (s: Socket) => {
-        const start = (): void => void req.pipe(upstream)
+        const start = (): void => {
+          if (tap) req.on('data', tap.request).once('end', tap.requestEnd)
+          req.pipe(upstream)
+        }
         if (s.connecting) s.once('connect', start)
         else start()
       })
@@ -211,6 +222,8 @@ export class ProxyServer {
         answer.on('error', () => res.destroy()) // cut off: the client must not take it for a whole answer
         res.writeHead(answer.statusCode ?? 502, answer.statusMessage, passedOn(answer.rawHeaders, null))
         res.flushHeaders()
+        tap?.answer(answer.statusCode ?? 502, answer.headers)
+        if (tap) answer.on('data', tap.response)
         answer.pipe(res)
       }, () => { upstream.destroy(); res.destroy() }))
       upstream.on('error', (err: NodeJS.ErrnoException) => {
@@ -221,7 +234,11 @@ export class ProxyServer {
         }
         this.deps.log(`${t.host}: ${err.message}`)
         if (res.headersSent) res.destroy()
-        else res.writeHead(502, { 'content-type': 'text/plain' }).end(`AI Desktop Proxy could not reach ${t.host}\n`)
+        else {
+          const text = `AI Desktop Proxy could not reach ${t.host}\n`
+          tap?.failed(502, text)
+          res.writeHead(502, { 'content-type': 'text/plain' }).end(text)
+        }
       })
     }
     guarded(() => send(first, direct), () => res.destroy())
@@ -231,9 +248,11 @@ export class ProxyServer {
     this.answering++
     let up: ClientRequest | null = null
     let upSocket: Duplex | null = null
+    const tap = this.deps.agents?.socket(listener, req) ?? null
     socket.on('error', () => socket.destroy())
     socket.once('close', () => {
       this.answering--
+      tap?.close()
       up?.destroy()
       if (!upSocket?.writableEnded) upSocket?.destroy()
     })
@@ -249,6 +268,7 @@ export class ProxyServer {
       return `${text}${upgraded ? '' : 'Connection: close\r\n'}\r\n`
     }
     const send = (t: Target, otherwise: Target | null): void => {
+      tap?.route(otherwise ? 'headroom' : 'direct')
       const upstream = this.open(t, req, true)
       up = upstream
       upstream.on('upgrade', (answer, other, otherHead) => {
@@ -259,6 +279,12 @@ export class ProxyServer {
         socket.write(Buffer.from(answerHead(answer, true), 'latin1'))
         if (otherHead.length) socket.write(otherHead)
         if (head.length) other.write(head)
+        if (tap) {
+          tap.provider(otherHead)
+          tap.client(head)
+          other.on('data', tap.provider)
+          socket.on('data', tap.client)
+        }
         other.pipe(socket)
         socket.pipe(other, { end: false })
         // A WebSocket has no half-open state: once the client is gone, so is the provider's side, after the last bytes.
@@ -267,6 +293,7 @@ export class ProxyServer {
       // Refused as a WebSocket, e.g. an expired login: the client gets that answer.
       upstream.on('response', (answer) => {
         answer.on('error', () => socket.destroy())
+        tap?.refused(answer.statusCode ?? 502)
         socket.write(Buffer.from(answerHead(answer, false), 'latin1'))
         answer.pipe(socket)
       })
@@ -274,6 +301,7 @@ export class ProxyServer {
         if (socket.destroyed) return
         if (otherwise && refused(err)) return send(otherwise, null)
         this.deps.log(`${t.host}: ${err.message}`)
+        tap?.refused(502)
         socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n')
       })
       upstream.end()
