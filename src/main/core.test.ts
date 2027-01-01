@@ -99,6 +99,9 @@ describe('the proxy in the app', () => {
     agree = false
     expect(await core.proxyAction('stop')).toMatchObject({ ok: false })
     expect(adapter.ca).not.toBeNull()
+    const [port] = await freePorts()
+    expect(await core.saveSettings({ ...(await core.getSettings()), codexPort: port })).toMatchObject({ ok: false })
+    expect(core.store.settings.codexPort).toBe(ports[1])
     agree = true
     await core.proxyAction('stop')
     expect(adapter.ca).toBeNull()

@@ -5,8 +5,8 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import { app, BrowserWindow, dialog, ipcMain, Notification, safeStorage, shell } from 'electron'
-import { IPC, type AppStatus, type ApiState, type ToolInfo } from '@shared/ipc'
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, safeStorage, shell } from 'electron'
+import { IPC, type AppStatus, type AppUpdateState, type ApiState, type ToolInfo } from '@shared/ipc'
 import { Autostart } from './autostart'
 import { ClaudeCodeAdapter } from './clients/claude-code'
 import { CodexAdapter } from './clients/codex'
@@ -70,7 +70,7 @@ const core = new Core({
 })
 const { clients, monitor } = core
 
-/** Quit from the tray: asks first when agent sessions may still use the proxy. */
+/** Quit from the tray or the menu: asks first when agent sessions may still use the proxy. */
 async function quit(): Promise<void> {
   const warning = core.leavingWarning
   if (warning && !(await confirm('Quit and stop the proxy?', warning, 'Quit'))) return
@@ -81,11 +81,18 @@ async function quit(): Promise<void> {
 /** Takes the clients off the proxy should this process crash or be killed (guard.ts). */
 let guard: ChildProcess | null = null
 function startGuard(): void {
-  guard = spawn(process.execPath, [join(__dirname, 'guard.js'), app.getPath('userData')],
+  guard = spawn(process.execPath, [join(__dirname, 'guard.js'), app.getPath('userData'), String(process.pid)],
     { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['pipe', 'ignore', 'ignore'], detached: true })
   guard.on('error', (err) => console.error('Starting the guard failed:', err))
   guard.stdin?.on('error', () => {})
   guard.unref()
+}
+
+/** Installing an update ends the app too, and the ports stay free until it is back. */
+async function installUpdate(): Promise<AppUpdateState> {
+  const warning = appUpdates!.current.phase === 'ready' ? core.leavingWarning : null
+  if (warning && !(await confirm('Update and restart?', warning, 'Update and restart'))) return appUpdates!.current
+  return appUpdates!.install()
 }
 
 const within = <T>(ms: number, work: Promise<T>, otherwise: T): Promise<T> =>
@@ -162,7 +169,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle(IPC.updateAction, (_e, action: string) => {
       if (action === 'check') return appUpdates!.check()
       if (action === 'download') return appUpdates!.download()
-      if (action === 'install') return appUpdates!.install()
+      if (action === 'install') return installUpdate()
       throw new Error('Unknown update action')
     })
     void appUpdates.start().catch((err) => console.error('App update check failed:', err))
@@ -191,13 +198,16 @@ if (!app.requestSingleInstanceLock()) {
         void core.proxyAction(action).then((r) => {
           if (r.error) dialog.showErrorBox('AI Desktop Proxy', r.error)
         }),
-      installUpdate: () => {
-        try { appUpdates?.install() } catch (err) { dialog.showErrorBox('AI Desktop Proxy', (err as Error).message) }
-      },
+      installUpdate: () => void installUpdate().catch((err) => dialog.showErrorBox('AI Desktop Proxy', (err as Error).message)),
       quit: () => void quit()
     })
 
     tray.setUpdate(appUpdates.current.phase === 'ready' ? appUpdates.current.version : null)
+    // Electron's own menu, but with our Quit: its Ctrl+Q would skip the question.
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { label: 'File', submenu: [{ label: 'Quit', accelerator: 'Ctrl+Q', click: () => void quit() }] },
+      { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }
+    ]))
     startGuard()
     await core.start(SLOW_POLL_MS)
     // --hidden starts straight into the tray (used for autostart on login).

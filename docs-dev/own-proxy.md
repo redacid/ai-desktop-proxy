@@ -42,8 +42,8 @@ The order stays: the proxy first on the way up, the clients first on the way dow
 
 - **Quit:** `before-quit` holds the quit until `ClientManager.suspendAll()`
   has taken our settings out of the clients and the listeners are closed. The next start puts them back.
-- **Open sessions** read the proxy's address when they start, so they lose their connection when the app quits. Quit
-  and Stop ask first when a client has a connection open or Codex has used its port since the app started: an idle Codex
+- **Open sessions** read the proxy's address when they start, so they lose their connection when the app quits. Quit,
+  Stop, an app update and a port change ask first when a client has a connection open or Codex has used its port since the app started: an idle Codex
   session would send its login to whoever takes the port. Nothing holds the port after the app, so this stays a warning.
 - **App update:** the restart waits for requests being answered, up to a limit. Sessions then retry by themselves.
 - **Crash:** `guard.js`, a small process next to the desktop app, sees its stdin end and takes the clients off the

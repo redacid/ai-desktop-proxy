@@ -244,7 +244,7 @@ export class Core extends EventEmitter {
   get leavingWarning(): string | null {
     const { connections, codexUsed } = this.proxy
     if (!connections && !codexUsed) return null
-    return 'Agent sessions open now keep using the proxy\'s address and fail until it runs again; new ones go straight to the provider.'
+    return 'Agent sessions open now keep using the proxy\'s present address and fail while it does not answer there.'
       + (codexUsed ? ` Close open Codex sessions first: they would send their login, unencrypted, to any program that takes port ${this.store.settings.codexPort} meanwhile.` : '')
   }
 
@@ -641,7 +641,7 @@ export class Core extends EventEmitter {
    * port/URL, then clients are re-pointed at the proxy's new address.
    */
   saveSettings(input: UserSettings): Promise<ActionResult> {
-    const { store, headroomService, clients } = this
+    const { store, headroomService, clients, proxy } = this
     return this.exclusive(async () => {
       const next = { ...input, headroomUrl: normalizeUrl(input.headroomUrl), headroom: normalizeHeadroomOptions(input.headroom) }
       const invalid = validateSettings(next) ?? validateHeadroomOptions(next.headroom)
@@ -653,6 +653,8 @@ export class Core extends EventEmitter {
       const portsChanged = before.proxyPort !== next.proxyPort || before.codexPort !== next.codexPort
       // A new headroom URL needs no restart: the proxy reads it for each request.
       const restarts = before.proxyOn && portsChanged
+      const warning = restarts && proxy.running ? this.leavingWarning : null
+      if (warning && !(await this.ui.confirm('Move the proxy to other ports?', warning, 'Move'))) return ''
       // No client may point at a port the proxy is leaving. Before saving, while the old ports still count.
       const stuck = restarts ? await this.takeClientsOff() : null
       if (stuck) return `nothing was saved: ${stuck}`

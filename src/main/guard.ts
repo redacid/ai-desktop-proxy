@@ -7,10 +7,15 @@ import { AppStore } from './store'
 
 const RETRY_MS = 5_000
 
-/** Electron's lock names the running copy as "host-pid"; after a crash it stays, with a pid that is gone. */
-function appRuns(userData: string): boolean {
+/**
+ * Whether the user has started the app again. Electron's lock names the running copy as "host-pid"; after a crash it
+ * stays as it was, so the pid of the app that died never counts, whether it is still going down or in use again.
+ */
+function startedAgain(userData: string, died: number): boolean {
   try {
-    process.kill(Number(readlinkSync(join(userData, 'SingletonLock')).split('-').pop()), 0)
+    const pid = Number(readlinkSync(join(userData, 'SingletonLock')).split('-').pop())
+    if (pid === died) return false
+    process.kill(pid, 0)
     return true
   } catch {
     return false
@@ -24,8 +29,8 @@ function appRuns(userData: string): boolean {
  * port. They stay enabled, and a new start of the app puts them back, which also ends our part.
  */
 async function appDied(): Promise<void> {
-  const userData = process.argv[2]
-  while (!appRuns(userData)) {
+  const [userData, died] = process.argv.slice(2)
+  while (!startedAgain(userData, Number(died))) {
     const store = new AppStore(join(userData, 'state.json'))
     await store.load()
     const stuck = await new ClientManager([new ClaudeCodeAdapter(), new CodexAdapter()], store).suspendAll().catch(() => null)
