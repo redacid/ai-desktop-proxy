@@ -77,7 +77,13 @@ export interface CompressorStats {
   messagesLogged: boolean | null
 }
 
+/** What serves the proxy ports: mitmdump as a systemd user service, or the app itself. */
+export type ProxyEngine = 'mitmproxy' | 'builtin'
+
 export interface ProxyInfo {
+  engine: ProxyEngine
+  /** Why the built-in proxy did not start. */
+  failure: string | null
   port: number
   codexPort: number
   mitmdump: string | null // path, or null when mitmproxy is not installed
@@ -196,6 +202,7 @@ export interface HeadroomOptions {
 }
 
 export interface UserSettings {
+  proxyEngine: ProxyEngine
   proxyPort: number
   /** Reverse listener for clients that only take a base URL (Codex). */
   codexPort: number

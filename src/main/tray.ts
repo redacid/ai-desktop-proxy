@@ -56,7 +56,8 @@ export class AppTray {
     const clients = status?.clientList ?? []
     // Rebuilding the menu on every poll makes some Linux trays flicker; only do it on change.
     const proxyUp = !!status?.proxyInfo?.listening
-    const canStart = !!status?.proxyInfo?.mitmdump && status.proxyInfo.unit !== 'missing'
+    const info = status?.proxyInfo
+    const canStart = !!info && (info.engine === 'builtin' || (!!info.mitmdump && info.unit !== 'missing'))
     const key = JSON.stringify([this.updateReady, health, status?.proxy.health, status?.compressor.health, proxyUp, canStart,
       clients.map((c) => [c.id, c.enabled, c.state])])
     if (key === this.lastKey) return

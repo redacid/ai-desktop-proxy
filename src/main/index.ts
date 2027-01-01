@@ -22,6 +22,11 @@ const SLOW_POLL_MS = 30_000 // window hidden in the tray
 let win: BrowserWindow | null = null
 let tray: AppTray | null = null
 let quitting = false
+let stopping = false
+let stopped = false
+/** How long a restart for an update waits for requests being answered, and how long quitting may take besides. */
+const UPDATE_GRACE_MS = 15_000
+const STOP_LIMIT_MS = 10_000
 
 // One userData dir for dev and packaged builds (Electron would derive it from productName there).
 app.setPath('userData', join(app.getPath('appData'), 'ai-desktop-proxy'))
@@ -64,6 +69,14 @@ const core = new Core({
   blocked: () => appUpdates?.current.phase === 'installing'
 })
 const { clients, monitor } = core
+
+/** Quit from the tray: asks first when agents would lose their connection. */
+async function quit(): Promise<void> {
+  if (core.openConnections > 0 && !(await confirm('Quit and disconnect the agents?',
+    'Agent sessions are using the built-in proxy, which stops with the app. Those open now will fail until the app runs again; new ones go straight to the provider.', 'Quit'))) return
+  quitting = true
+  app.quit()
+}
 
 function showWindow(): void {
   if (!win || win.isDestroyed()) {
@@ -154,10 +167,7 @@ if (!app.requestSingleInstanceLock()) {
       installUpdate: () => {
         try { appUpdates?.install() } catch (err) { dialog.showErrorBox('AI Desktop Proxy', (err as Error).message) }
       },
-      quit: () => {
-        quitting = true
-        app.quit()
-      }
+      quit: () => void quit()
     })
 
     tray.setUpdate(appUpdates.current.phase === 'ready' ? appUpdates.current.version : null)
@@ -168,10 +178,21 @@ if (!app.requestSingleInstanceLock()) {
 
   // Keep running in the tray when every window is closed.
   app.on('window-all-closed', () => {})
-  app.on('before-quit', () => {
+  app.on('before-quit', (e) => {
     quitting = true
-    void core.stop()
+    if (stopped) return
+    // The clients must be off the built-in proxy before it goes, so quitting waits for that.
+    e.preventDefault()
+    if (stopping) return
+    stopping = true
     appUpdates?.stop()
-    tray?.destroy()
+    const grace = appUpdates?.current.phase === 'installing' ? UPDATE_GRACE_MS : 0
+    const limit = new Promise((r) => setTimeout(r, grace + STOP_LIMIT_MS))
+    void Promise.race([core.stop(grace), limit]).catch((err) => console.error('Stopping failed:', err)).finally(() => {
+      stopped = true
+      tray?.destroy()
+      tray = null // a status check still running must not touch it
+      app.quit()
+    })
   })
 }

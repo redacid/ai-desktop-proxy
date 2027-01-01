@@ -53,6 +53,9 @@ names, as before. `/openapi.json` reached through an allowed name describes that
 
 ## Request path
 
+This describes mitmdump. The [built-in proxy](own-proxy.md) uses the same ports and routes, runs in the app's process
+and is chosen in Settings.
+
 1. A client started with `HTTPS_PROXY=http://127.0.0.1:<port>` opens a `CONNECT` to mitmdump.
 2. mitmdump decrypts only `api.anthropic.com:443` and `api.openai.com:443` (`--allow-hosts`); everything else is
    tunnelled untouched.
@@ -107,6 +110,10 @@ port>/v1`. Codex talks plain HTTP and WebSocket to it, so no certificate is invo
 | `clients/codex.ts` | Codex adapter: top-level `openai_base_url` in `$CODEX_HOME/config.toml` (default `~/.codex`), edited as text and checked with `smol-toml` |
 | `clients/manager.ts` | `ClientManager`: watches config dirs, periodic checks, auto-restore, failsafe, enable/disable, suspend/resume |
 | `proxy/manager.ts` | `ProxyManager`: find/install mitmdump, render the unit, set up/start/stop/remove, wait until serving |
+| `proxy/builtin.ts` | `BuiltinProxy`: runs the built-in proxy instead of mitmdump (`proxyEngine: 'builtin'`), checks headroom's `/health` every 5 s, keeps its log in memory |
+| `proxy/server.ts` | `ProxyServer`: the two listeners, TLS for `api.anthropic.com`, blind tunnels, streaming, WebSocket. A refused connection to headroom sends the request to the provider at once |
+| `proxy/route.ts` | Where a request goes; the same rules as `cdp_addon.py`, change both |
+| `proxy/ca.ts` | The built-in proxy's authority in `<userData>/proxy-ca/` (limited by a name constraint) and server certificate, written as DER |
 | `proxy/systemd.ts` | Unit rendering with systemd-safe quoting; `systemctl --user` / `journalctl --user` wrapper |
 | `proxy/tools.ts` | Finding `uv` and uv-installed tools, port owner via `ss`, `PortTakenError` |
 | `proxy/exec.ts` | Shell-free command runner; streaming runner for installs (whole lines) |
@@ -343,7 +350,9 @@ These protect the user's configs and running sessions; keep them when changing c
 - Never write a config we could not parse; never create a config on remove; never rewrite an unchanged file.
 - Writes are atomic, keep symlinks (dotfiles), file mode and Unicode, and leave no temp files.
 - Clients first on the way down (remove settings, then stop the proxy); proxy first on the way up.
-- Never enable a client while nothing listens on the proxy port or the Codex port (one mitmdump serves both).
+- Never enable a client while nothing listens on the proxy port or the Codex port (one proxy serves both).
+- The built-in proxy stops with the app, so quitting waits for `Core.stop()`, which takes the clients off it first. They
+  stay enabled with no `AppliedRecord`, and the next start puts the settings back even with `autoRepair` off.
 - Never point a client at a plain-HTTP port (Codex) unless our service's main process is seen holding it.
 - Never start a service on a port another process holds; name the process and ask before stopping it.
 - Never touch a headroom the app did not start.
@@ -380,6 +389,8 @@ only read, in `rename.ts`, to carry an installation over:
 
 ```json
 {
+  "proxyEngine": "mitmproxy",
+  "builtinOn": false,
   "proxyPort": 8877,
   "codexPort": 8878,
   "caFile": "/home/me/.mitmproxy/mitmproxy-ca-cert.pem",

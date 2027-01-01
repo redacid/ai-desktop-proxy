@@ -116,6 +116,7 @@ the PersistentVolumeClaim yourself when you no longer need them.
    the tab (Codex shows a code to enter on its page instead).
 3. Copy the **Base URL** and **API key** into your tool.
 4. Optional: on **Overview**, install mitmproxy and headroom to compress the API's requests, as on the desktop.
+   Instead of mitmproxy you can choose **Built in (new)** in **Settings → Proxy**, which needs no installation.
    The app asks for confirmation in the browser before installing anything. Overview then shows Claude Code and
    Codex as the clients: the tools the API runs, marked **routed** while the proxy carries their requests and
    **direct** while it is down. There is no switch: the API always uses the proxy when it runs.

@@ -3,7 +3,7 @@ import type { AppStatus, CheckProgress, CheckStep, Health } from '@shared/ipc'
 
 const STEPS = (): [CheckStep, string][] => [
   ['clients', window.api.platform === 'server' ? 'Clients: Claude Code, Codex run by the API' : 'Client configs: Claude Code, Codex'],
-  ['proxy', 'Proxy: mitmproxy ports and service'],
+  ['proxy', 'Proxy: its ports and service'],
   ['compressor', 'headroom: health check'],
   ['stats', 'headroom: savings statistics']
 ]

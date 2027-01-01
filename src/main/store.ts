@@ -1,8 +1,10 @@
 import { promises as fs } from 'node:fs'
-import { NO_TUNING, type RulesSettings, type HeadroomOptions, type LoginSource, type ModelTuning, type SubscriptionId, type ApiSettings } from '@shared/ipc'
+import { dirname } from 'node:path'
+import { NO_TUNING, type RulesSettings, type HeadroomOptions, type LoginSource, type ModelTuning, type SubscriptionId, type ApiSettings, type ProxyEngine } from '@shared/ipc'
 import type { AppliedRecord } from './clients/types'
 import { DEFAULT_HEADROOM_OPTIONS, normalizeHeadroomOptions } from './compressors/headroom-options'
 import { writeJsonAtomic } from './fsutil'
+import { caFileIn } from './proxy/ca'
 import { DEFAULT_CA_FILE, DEFAULT_CODEX_PORT, DEFAULT_PORT } from './proxy-env'
 
 export interface ClientPrefs {
@@ -37,8 +39,12 @@ export const DEFAULT_API_PORT = 8879
 
 export interface Settings {
   proxyPort: number
-  /** mitmdump's reverse listener for Codex (upstream api.openai.com). */
+  proxyEngine: ProxyEngine
+  /** The built-in proxy starts with the app: false after Stop. */
+  builtinOn: boolean
+  /** The listener for Codex (upstream api.openai.com). */
   codexPort: number
+  /** mitmproxy's CA; clients get `AppStore.caFile`. */
   caFile: string
   headroomUrl: string
   /** Flags for the headroom service we run. */
@@ -53,6 +59,8 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  proxyEngine: 'mitmproxy',
+  builtinOn: false,
   proxyPort: DEFAULT_PORT,
   codexPort: DEFAULT_CODEX_PORT,
   caFile: DEFAULT_CA_FILE,
@@ -105,6 +113,11 @@ export class AppStore {
 
   get settings(): Settings {
     return this.data
+  }
+
+  /** The CA certificate of the proxy in use, for NODE_EXTRA_CA_CERTS. */
+  get caFile(): string {
+    return this.data.proxyEngine === 'builtin' ? caFileIn(dirname(this.path)) : this.data.caFile
   }
 
   client(id: string): ClientPrefs {

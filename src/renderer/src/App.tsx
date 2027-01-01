@@ -100,6 +100,9 @@ type Action = ProxyAction | CompressorAction
 type ButtonSpec = { action: Action; label: string; primary?: boolean }
 
 function proxyButtons(info: ProxyInfo): ButtonSpec[] {
+  if (info.engine === 'builtin') {
+    return info.active ? [{ action: 'restart', label: 'Restart' }, { action: 'stop', label: 'Stop' }] : [{ action: 'start', label: 'Start', primary: true }]
+  }
   if (!info.mitmdump) return [{ action: 'install', label: 'Install mitmproxy', primary: true }]
   if (info.unit === 'missing') return [{ action: 'setup', label: 'Set up & start', primary: true }]
   const buttons: ButtonSpec[] = []
@@ -189,14 +192,24 @@ function SettingsPanel({ onSaved, headroomExternal }: {
         <h2>Settings</h2>
       </header>
       <label>
+        <span>Proxy</span>
+        <select value={form.proxyEngine} onChange={(e) => set('proxyEngine', e.target.value as UserSettings['proxyEngine'])}>
+          <option value="mitmproxy">mitmproxy, a separate service</option>
+          <option value="builtin">Built in (new)</option>
+        </select>
+        <small>{form.proxyEngine === 'builtin'
+          ? `Runs inside this app and needs nothing installed. ${window.api.platform === 'desktop' ? 'It works only while the app is open, so turn on Start at login as well.' : ''}`
+          : 'Keeps working when the app is closed.'}</small>
+      </label>
+      <label>
         <span>Proxy port</span>
         <input type="number" min={1024} max={65535} value={form.proxyPort} onChange={(e) => set('proxyPort', Number(e.target.value))} />
-        <small>mitmproxy listens on 127.0.0.1 at this port. Changing it restarts the proxy and updates routed clients.</small>
+        <small>The proxy listens on 127.0.0.1 at this port. Changing it restarts the proxy and updates routed clients.</small>
       </label>
       <label>
         <span>Codex port</span>
         <input type="number" min={1024} max={65535} value={form.codexPort} onChange={(e) => set('codexPort', Number(e.target.value))} />
-        <small>A second mitmproxy listener that Codex uses as its OpenAI base URL, because Codex cannot use an HTTPS proxy.</small>
+        <small>A second listener that Codex uses as its OpenAI base URL, because Codex cannot use an HTTPS proxy.</small>
       </label>
       <label>
         <span>headroom URL</span>
@@ -415,7 +428,7 @@ export function App(): React.JSX.Element {
               <p className={`route ${r.route}`}><strong>{r.name}</strong>: {ROUTE_LABEL[r.route]}</p>
             </section>
           ))}>
-          <Card title="Proxy (mitmproxy)" status={status.proxy}>
+          <Card title={`Proxy (${status.proxyInfo?.engine === 'builtin' ? 'built in' : 'mitmproxy'})`} status={status.proxy}>
             {status.proxyInfo && (
               <ServiceControls
                 buttons={proxyButtons(status.proxyInfo)}

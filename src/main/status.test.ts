@@ -51,7 +51,7 @@ describe('clientsStatus', () => {
 })
 
 describe('proxyStatus', () => {
-  const info = { port: 8877, codexPort: 8878, mitmdump: '/m', uv: '/uv', unit: 'current' as const, active: true, listening: true, codexListening: true, caExists: true, owner: { pid: 7, name: 'mitmdump' }, ours: true }
+  const info = { engine: 'mitmproxy' as const, failure: null, port: 8877, codexPort: 8878, mitmdump: '/m', uv: '/uv', unit: 'current' as const, active: true, listening: true, codexListening: true, caExists: true, owner: { pid: 7, name: 'mitmdump' }, ours: true }
   it('is ok when our service serves', () => {
     expect(proxyStatus(info).health).toBe('ok')
     expect(proxyStatus({ ...info, codexListening: false })).toMatchObject({ health: 'degraded' })
