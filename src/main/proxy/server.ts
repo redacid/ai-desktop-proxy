@@ -45,6 +45,11 @@ function passedOn(raw: string[], host: string | null, upgrade = false): string[]
   return out
 }
 
+/** Node throws on headers, paths or status codes it will not send; that must end one request, not the app. */
+function guarded(run: () => void, end: () => void): void {
+  try { run() } catch { end() }
+}
+
 const refused = (err: NodeJS.ErrnoException): boolean => err.code === 'ECONNREFUSED'
 
 export class ProxyServer {
@@ -142,6 +147,7 @@ export class ProxyServer {
     if (!m) return void socket.end('HTTP/1.1 400 Bad Request\r\n\r\n')
     const host = (m[1] ?? m[2]).toLowerCase()
     const port = Number(m[3])
+    if (port < 1 || port > 65535) return void socket.end('HTTP/1.1 400 Bad Request\r\n\r\n') // connect() would throw
     if (host === ANTHROPIC_HOST && port === 443) {
       socket.write('HTTP/1.1 200 Connection established\r\n\r\n')
       if (head.length) socket.unshift(head)
@@ -201,12 +207,12 @@ export class ProxyServer {
         if (s.connecting) s.once('connect', start)
         else start()
       })
-      upstream.on('response', (answer) => {
+      upstream.on('response', (answer) => guarded(() => {
         answer.on('error', () => res.destroy()) // cut off: the client must not take it for a whole answer
         res.writeHead(answer.statusCode ?? 502, answer.statusMessage, passedOn(answer.rawHeaders, null))
         res.flushHeaders()
         answer.pipe(res)
-      })
+      }, () => { upstream.destroy(); res.destroy() }))
       upstream.on('error', (err: NodeJS.ErrnoException) => {
         if (res.destroyed) return
         if (otherwise && refused(err)) {
@@ -218,7 +224,7 @@ export class ProxyServer {
         else res.writeHead(502, { 'content-type': 'text/plain' }).end(`AI Desktop Proxy could not reach ${t.host}\n`)
       })
     }
-    send(first, direct)
+    guarded(() => send(first, direct), () => res.destroy())
   }
 
   private upgrade(listener: Listener, req: IncomingMessage, socket: Duplex, head: Buffer): void {
@@ -272,6 +278,6 @@ export class ProxyServer {
       })
       upstream.end()
     }
-    send(first, direct)
+    guarded(() => send(first, direct), () => socket.destroy())
   }
 }

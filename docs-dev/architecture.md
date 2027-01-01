@@ -353,6 +353,9 @@ These protect the user's configs and running sessions; keep them when changing c
 - Never enable a client while nothing listens on the proxy port or the Codex port (one proxy serves both).
 - The built-in proxy stops with the app, so quitting waits for `Core.stop()`, which takes the clients off it first. They
   stay enabled with no `AppliedRecord`, and the next start puts the settings back even with `autoRepair` off.
+- The built-in proxy gives up its ports only after every client is off it, a restart included: Codex sends its login in
+  plain text to whoever holds the port. If a config cannot be changed, the action is refused, and quitting asks.
+  A crash is not covered: nothing outside the app removes the settings then.
 - Never point a client at a plain-HTTP port (Codex) unless our service's main process is seen holding it.
 - Never start a service on a port another process holds; name the process and ask before stopping it.
 - Never touch a headroom the app did not start.

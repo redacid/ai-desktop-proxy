@@ -60,7 +60,6 @@ export class BuiltinProxy {
 
   /** Starts, or restarts with the current settings. */
   async start(): Promise<void> {
-    await this.stop()
     const { proxyPort, codexPort } = this.deps.settings()
     try {
       const server = new ProxyServer({
@@ -70,6 +69,7 @@ export class BuiltinProxy {
         provider: this.deps.provider
       })
       await this.checkCompressor()
+      await this.stop() // as late as possible, so the ports are free only for a moment
       await server.listen(proxyPort, codexPort)
       this.server = server
       this.timer = setInterval(() => void this.checkCompressor(), HEALTH_MS)

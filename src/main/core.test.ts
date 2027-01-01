@@ -14,9 +14,9 @@ let core: Core
 const events: string[] = []
 
 /** A client config kept in memory; notes whether the proxy served when it changed. */
-function client(): ClientAdapter & { ca: string | null } {
+function client(): ClientAdapter & { ca: string | null; locked: boolean } {
   const c = {
-    id: 'claude-code', name: 'Claude Code', configPath: '/nowhere', ca: null as string | null,
+    id: 'claude-code', name: 'Claude Code', configPath: '/nowhere', ca: null as string | null, locked: false,
     watchPaths: () => [],
     inspect: async () => ({ state: c.ca ? 'applied' as const : 'absent' as const, detail: '' }),
     apply: async (env: { proxyUrl: string; caFile: string }) => {
@@ -25,11 +25,12 @@ function client(): ClientAdapter & { ca: string | null } {
       return { proxyUrl: env.proxyUrl, caFile: env.caFile, noProxyAdded: [] }
     },
     remove: async () => {
+      if (c.locked) throw new Error('read-only')
       events.push(`remove, proxy ${await isPortListening(ports[0]) ? 'up' : 'down'}`)
       c.ca = null
     }
   }
-  return c as unknown as ClientAdapter & { ca: string | null }
+  return c as unknown as ClientAdapter & { ca: string | null; locked: boolean }
 }
 
 async function freePorts(): Promise<[number, number]> {
@@ -91,6 +92,31 @@ describe('built-in proxy in the app', () => {
     expect(core.store.settings.builtinOn).toBe(false)
     expect((await core.proxyAction('start')).status.proxy.health).toBe('ok')
     expect(adapter.ca).not.toBeNull()
+  }, 20_000)
+
+  it('takes the clients off for a restart, and keeps its ports while one cannot be taken off', async () => {
+    const adapter = client()
+    core = make(adapter)
+    await core.start(60_000)
+    await core.saveSettings({ ...(await core.getSettings()), proxyEngine: 'builtin' })
+    await core.setClientEnabled('claude-code', true)
+    events.length = 0
+    expect(await core.proxyAction('restart')).toMatchObject({ ok: true })
+    expect(events).toEqual(['remove, proxy up', 'apply, proxy up'])
+
+    adapter.locked = true
+    for (const action of ['restart', 'stop'] as const) {
+      expect((await core.proxyAction(action)).error).toMatch(/keeps running.*Claude Code/)
+      expect(await isPortListening(ports[0])).toBe(true)
+    }
+    const settings = await core.getSettings()
+    const [port] = await freePorts()
+    expect((await core.saveSettings({ ...settings, proxyPort: port })).error).toMatch(/ports did not change/)
+    expect((await core.saveSettings({ ...settings, proxyEngine: 'mitmproxy' })).error).toMatch(/did not switch/)
+    expect(core.store.settings).toMatchObject({ proxyEngine: 'builtin', proxyPort: ports[0] })
+    expect(await isPortListening(ports[0])).toBe(true)
+    expect(await core.releaseClients()).toEqual(['Claude Code'])
+    adapter.locked = false
   }, 20_000)
 
   it('changes nothing when the switch is declined, and names a taken port', async () => {

@@ -195,7 +195,9 @@ With the built-in proxy:
 - Turn on **Start at login** as well.
 - Quitting takes the proxy settings out of Claude Code and Codex, so new sessions go straight to the provider. They
   come back when the app starts. Sessions open while you quit lose their connection, so the app asks first.
-- After a crash or a power cut the settings stay in place, and agents cannot connect until the app runs again.
+- After a crash or a power cut the settings stay in place, and agents cannot connect until the app runs again. On a
+  computer shared with other people, prefer mitmproxy: until then another user's program could take the Codex port and
+  receive what Codex sends, including its login.
 
 After switching either way, restart open Claude Code sessions: each proxy has its own certificate. Switching to the
 built-in proxy deletes the mitmproxy service but leaves mitmproxy installed, so you can switch back.

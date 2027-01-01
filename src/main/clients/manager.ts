@@ -127,9 +127,11 @@ export class ClientManager extends EventEmitter {
   /**
    * Removes our settings from every enabled client but keeps it enabled, and
    * holds off restoring them until resume(). Used before the user stops or
-   * removes the proxy, so no client points at a proxy that is gone.
+   * removes the proxy, so no client points at a proxy that is gone. Returns
+   * the names of clients whose settings could not be removed.
    */
-  async suspendAll(): Promise<void> {
+  async suspendAll(): Promise<string[]> {
+    const stuck: string[] = []
     this.held = true
     await this.running // a check in flight could re-apply right after we remove
     const env = this.env()
@@ -141,9 +143,11 @@ export class ClientManager extends EventEmitter {
         await this.store.updateClient(adapter.id, { applied: null })
       } catch (err) {
         console.error(`suspending ${adapter.id}:`, err)
+        stuck.push(adapter.name)
       }
     }
     await this.checkNow()
+    return stuck
   }
 
   /** Lets checks restore enabled clients again (after the proxy is started). */

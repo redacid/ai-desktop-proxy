@@ -101,7 +101,7 @@ describe('built-in proxy', () => {
     socket.write('hello')
     expect(await new Promise((r) => socket.once('data', (d) => r(d.toString())))).toBe('raw:hello')
     expect((await tunnel(p.claude, '127.0.0.1:1')).status).toContain('502')
-    expect((await tunnel(p.claude, 'nonsense')).status).toContain('400')
+    for (const bad of ['nonsense', 'example.com:99999', 'example.com:0']) expect((await tunnel(p.claude, bad)).status).toContain('400')
     expect((await call(p.claude, 'http://example.com/', { method: 'GET' })).statusCode).toBe(405)
   })
 
@@ -155,6 +155,13 @@ describe('built-in proxy', () => {
     const q = await start(1)
     expect((await call(q.codex, '/v1/responses')).statusCode).toBe(502)
     expect(q.server.active).toBe(0)
+  })
+
+  it('survives an answer Node will not pass on', async () => {
+    const port = await listen(createTcp((s) => s.on('error', () => {}).once('data', () => s.end('HTTP/1.1 099 Odd\r\nContent-Length: 0\r\n\r\n'))))
+    const p = await start(port)
+    await expect(call(p.codex, '/v1/responses')).rejects.toThrow()
+    await expect.poll(() => p.server.active).toBe(0)
   })
 
   it('passes WebSockets both ways, and the answer of a refused one', async () => {

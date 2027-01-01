@@ -78,6 +78,22 @@ async function quit(): Promise<void> {
   app.quit()
 }
 
+const within = <T>(ms: number, work: Promise<T>, otherwise: T): Promise<T> =>
+  Promise.race([work, new Promise<T>((r) => setTimeout(() => r(otherwise), ms))])
+
+/** Ends the app's work; false when the user chose to stay because a client still points at the built-in proxy. */
+async function leave(graceMs: number): Promise<boolean> {
+  const stuck = await within(STOP_LIMIT_MS, core.releaseClients(), [])
+  if (stuck.length && !(await confirm('Quit anyway?',
+    `The proxy settings could not be removed from ${stuck.join(', ')}. After quitting, it keeps sending requests, with its login, to a port this app no longer holds and another program could take. Check its config file first.`, 'Quit anyway'))) {
+    stopping = quitting = false
+    await core.keepClients()
+    return false
+  }
+  await within(graceMs + STOP_LIMIT_MS, core.stop(graceMs), undefined)
+  return true
+}
+
 function showWindow(): void {
   if (!win || win.isDestroyed()) {
     win = createMainWindow(() => quitting)
@@ -185,11 +201,11 @@ if (!app.requestSingleInstanceLock()) {
     e.preventDefault()
     if (stopping) return
     stopping = true
-    appUpdates?.stop()
     const grace = appUpdates?.current.phase === 'installing' ? UPDATE_GRACE_MS : 0
-    const limit = new Promise((r) => setTimeout(r, grace + STOP_LIMIT_MS))
-    void Promise.race([core.stop(grace), limit]).catch((err) => console.error('Stopping failed:', err)).finally(() => {
+    void leave(grace).catch((err) => console.error('Stopping failed:', err)).then((left) => {
+      if (left === false) return
       stopped = true
+      appUpdates?.stop()
       tray?.destroy()
       tray = null // a status check still running must not touch it
       app.quit()

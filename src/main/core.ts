@@ -283,12 +283,22 @@ export class Core extends EventEmitter {
     void this.tools?.start().catch((err) => console.error('Tool checks failed:', err))
   }
 
+  /** Before the built-in proxy goes: takes the clients off it. Returns those that could not be. */
+  async releaseClients(): Promise<string[]> {
+    return this.builtin.running ? this.clients.suspendAll() : []
+  }
+
+  /** Puts the clients back when quitting was called off. */
+  async keepClients(): Promise<void> {
+    await this.clients.resume()
+  }
+
   /**
    * Ends everything that runs inside the app. The built-in proxy goes with it, so the clients come off it first;
    * they stay enabled and get it back on the next start. Requests being answered have `graceMs` to finish.
    */
   async stop(graceMs = 0): Promise<void> {
-    if (this.builtin.running) await this.clients.suspendAll()
+    await this.releaseClients()
     this.clients.stop()
     this.monitor.stop()
     this.tools?.stop()
@@ -411,9 +421,20 @@ export class Core extends EventEmitter {
     return null
   }
 
+  /** Takes the clients off the proxy, or puts them back and says why the ports must stay ours. */
+  private async takeClientsOff(): Promise<string | null> {
+    const stuck = await this.clients.suspendAll()
+    if (!stuck.length) return null
+    await this.clients.resume()
+    return `the proxy keeps running: its settings could not be removed from ${stuck.join(', ')}. Check that config file and try again`
+  }
+
   /** The built-in proxy has nothing to install or remove: it runs or it does not. */
   private async runBuiltinAction(action: ProxyAction): Promise<string | null> {
     const { store, builtin, clients } = this
+    // A restart too: while the ports are free another process could take them and read what Codex sends.
+    const stuck = builtin.running ? await this.takeClientsOff() : null
+    if (stuck) return stuck
     if (action === 'stop' || action === 'remove') {
       await clients.suspendAll()
       await builtin.stop()
@@ -442,10 +463,11 @@ export class Core extends EventEmitter {
   }
 
   /** Clients off, the old proxy away, the new one up. Putting the clients back is the caller's part. */
-  private async switchProxy(to: ProxyEngine): Promise<void> {
-    const { store, builtin, mitmproxy, clients } = this
+  private async switchProxy(to: ProxyEngine): Promise<string | null> {
+    const { store, builtin, mitmproxy } = this
     const old = await mitmproxy.info()
-    await clients.suspendAll()
+    const stuck = await this.takeClientsOff()
+    if (stuck) return stuck
     if (to === 'builtin') {
       if (old.unit !== 'missing') await mitmproxy.remove()
       await store.update({ proxyEngine: to, builtinOn: true })
@@ -455,6 +477,7 @@ export class Core extends EventEmitter {
       await store.update({ proxyEngine: to, builtinOn: false })
       if (old.mitmdump) await mitmproxy.setup()
     }
+    return null
   }
 
   proxyAction(action: ProxyAction): Promise<ActionResult> {
@@ -726,15 +749,22 @@ export class Core extends EventEmitter {
         }
       }
       if (switching) {
-        const err = await this.withPortCheck(async () => (await this.switchProxy(next.proxyEngine), null), async () => (await this.startProxy(), null))
+        const err = await this.withPortCheck(() => this.switchProxy(next.proxyEngine), async () => (await this.startProxy(), null))
         if (before.checkIntervalSec !== next.checkIntervalSec) clients.start()
         await clients.resume()
-        return err && `settings saved, but the proxy did not start: ${err}`
+        return err && `the other settings are saved, but the proxy did not switch: ${err}`
       }
       const portsChanged = before.proxyPort !== next.proxyPort || before.codexPort !== next.codexPort
       // No client may point at a port the proxy is leaving; resume() below re-points them.
       const inUse = this.usesBuiltin ? store.settings.builtinOn : proxyInfo.unit !== 'missing'
-      if (portsChanged && inUse) await clients.suspendAll()
+      if (portsChanged && inUse) {
+        const stuck = this.usesBuiltin ? await this.takeClientsOff() : (await clients.suspendAll(), null)
+        if (stuck) {
+          await store.update({ proxyPort: before.proxyPort, codexPort: before.codexPort })
+          await clients.resume()
+          return `the other settings are saved, but the ports did not change: ${stuck}`
+        }
+      }
       // The built-in proxy reads the headroom URL anew for each request.
       if ((portsChanged || (urlChanged && !this.usesBuiltin)) && inUse) {
         const err = await this.withPortCheck(async () => (await this.startProxy(), null))
