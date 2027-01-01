@@ -33,6 +33,7 @@ export class ProxyManager {
   private server: ProxyServer | null = null
   private timer: NodeJS.Timeout | null = null
   private compressorUp = false
+  private codexSeen = false
   private lines: string[] = []
   /** Why the last start failed, for the Proxy card. */
   private failure: string | null = null
@@ -46,6 +47,9 @@ export class ProxyManager {
   get running(): boolean { return !!this.server }
   /** Connections clients hold open to us. */
   get connections(): number { return this.server?.connections ?? 0 }
+
+  /** Codex has used its port since the app started. */
+  get codexUsed(): boolean { return this.codexSeen || !!this.server?.codexUsed }
 
   /** True only when our own server listens on `port`. */
   ownsPort(port: number): boolean {
@@ -100,6 +104,7 @@ export class ProxyManager {
     if (!server) return
     this.server = null
     await server.close(graceMs)
+    this.codexSeen ||= server.codexUsed
     this.log('stopped')
   }
 

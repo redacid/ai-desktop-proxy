@@ -70,10 +70,10 @@ const core = new Core({
 })
 const { clients, monitor } = core
 
-/** Quit from the tray: asks first when agents would lose their connection. */
+/** Quit from the tray: asks first when agent sessions may still use the proxy. */
 async function quit(): Promise<void> {
-  if (core.openConnections > 0 && !(await confirm('Quit and disconnect the agents?',
-    'Agent sessions are using the proxy, which stops with the app. Those open now will fail until the app runs again; new ones go straight to the provider.', 'Quit'))) return
+  const warning = core.leavingWarning
+  if (warning && !(await confirm('Quit and stop the proxy?', warning, 'Quit'))) return
   quitting = true
   app.quit()
 }

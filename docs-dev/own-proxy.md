@@ -43,10 +43,11 @@ The order stays: the proxy first on the way up, the clients first on the way dow
 - **Quit:** `before-quit` holds the quit until `ClientManager.suspendAll()`
   has taken our settings out of the clients and the listeners are closed. The next start puts them back.
 - **Open sessions** read the proxy's address when they start, so they lose their connection when the app quits. Quit
-  asks first when a client has a connection open, and says so.
+  and Stop ask first when a client has a connection open or Codex has used its port since the app started: an idle Codex
+  session would send its login to whoever takes the port. Nothing holds the port after the app, so this stays a warning.
 - **App update:** the restart waits for requests being answered, up to a limit. Sessions then retry by themselves.
 - **Crash:** `guard.js`, a small process next to the desktop app, sees its stdin end and takes the clients off the
-  proxy; the next start puts them back. It ignores the signals that end a session, as only the app's end counts.
+  proxy, trying every 5 s until it works or the app runs again; the next start puts them back. It ignores the signals that end a session, as only the app's end counts.
 - **Power cut:** the clients' config still names the proxy. New sessions fail until the app starts, and it starts at
   login only if that is turned on; Settings says so.
 - **Port taken:** as today, name the process and ask.

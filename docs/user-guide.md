@@ -198,7 +198,9 @@ The proxy runs inside the app and needs nothing installed. It starts with the ap
 
 - **It works only while the app is open**, so turn on **Start at login**.
 - Quitting takes the proxy settings out of Claude Code and Codex, so new sessions go straight to the provider. They
-  come back when the app starts. Sessions open while you quit lose their connection, so the app asks first.
+  come back when the app starts. Sessions open while you quit keep the old address and fail, so
+  the app asks first. Close open Codex sessions before you quit or press **Stop**: they would send their login, unencrypted,
+  to any program that takes the Codex port meanwhile.
 - When the app crashes or is killed, a small helper process takes the settings out. Only after a power cut do they
   stay in place: agents then cannot connect until the app runs again, and on a computer shared with other people
   another user's program could take the Codex port and receive what Codex sends, including its login. **Start at

@@ -1,18 +1,37 @@
+import { readlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { ClaudeCodeAdapter } from './clients/claude-code'
 import { CodexAdapter } from './clients/codex'
 import { ClientManager } from './clients/manager'
 import { AppStore } from './store'
 
+const RETRY_MS = 5_000
+
+/** Electron's lock names the running copy as "host-pid"; after a crash it stays, with a pid that is gone. */
+function appRuns(userData: string): boolean {
+  try {
+    process.kill(Number(readlinkSync(join(userData, 'SingletonLock')).split('-').pop()), 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
  * A small process next to the desktop app that outlives it. The app holds the other end of our stdin and kills us
  * when it quits properly; when it crashes or is killed, stdin ends. The proxy is gone then, so the clients come off
- * it here. They stay enabled: the next start of the app puts them back.
+ * it here, tried again until it works: Codex would send its login to whoever takes the
+ * port. They stay enabled, and a new start of the app puts them back, which also ends our part.
  */
 async function appDied(): Promise<void> {
-  const store = new AppStore(join(process.argv[2], 'state.json'))
-  await store.load()
-  await new ClientManager([new ClaudeCodeAdapter(), new CodexAdapter()], store).suspendAll()
+  const userData = process.argv[2]
+  while (!appRuns(userData)) {
+    const store = new AppStore(join(userData, 'state.json'))
+    await store.load()
+    const stuck = await new ClientManager([new ClaudeCodeAdapter(), new CodexAdapter()], store).suspendAll().catch(() => null)
+    if (stuck?.length === 0) return
+    await new Promise((r) => setTimeout(r, RETRY_MS))
+  }
 }
 
 // The end of a session signals every process; only the app's end counts.

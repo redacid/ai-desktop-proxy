@@ -63,6 +63,8 @@ export class ProxyServer {
   /** Handles the decrypted requests; it never listens itself. */
   private readonly inner: Server
   private readonly sockets = new Set<Duplex>()
+  /** Codex has used its port: a session still open may send its login there again, connected right now or not. */
+  codexUsed = false
   private readonly agent = new Agent({ keepAlive: true, timeout: PROVIDER_IDLE_MS })
   private context: { value: SecureContext; until: number } | null = null
   private answering = 0
@@ -83,6 +85,7 @@ export class ProxyServer {
     })
     for (const server of [this.inner, this.claude, this.codex]) server.on('clientError', (_err, socket) => socket.destroy())
     for (const server of [this.claude, this.codex]) server.on('connection', (socket) => this.track(socket))
+    this.codex.on('connection', () => { this.codexUsed = true })
   }
 
   /** Requests and WebSockets being answered now. */

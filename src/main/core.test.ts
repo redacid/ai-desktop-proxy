@@ -13,6 +13,7 @@ import { isPortListening } from './proxy-env'
 let dir: string
 let ports: [number, number]
 let core: Core
+let agree = true
 const events: string[] = []
 
 /** A client config kept in memory; notes whether the proxy served when it changed. */
@@ -46,7 +47,7 @@ function make(adapter: ClientAdapter, runner: Runner = async () => ({ code: 1, s
   return new Core({
     userData: join(dir, 'app'), home: dir, version: '0', adapters: [adapter], tools: false, runner,
     initial: () => ({ proxyPort: ports[0], codexPort: ports[1], headroomUrl: 'http://127.0.0.1:1', autoRepair: false })
-  }, { confirm: async () => true, openExternal: () => {}, setBusy: () => {}, blocked: () => false, notice: (title) => { events.push(title) } })
+  }, { confirm: async () => agree, openExternal: () => {}, setBusy: () => {}, blocked: () => false, notice: (title) => { events.push(title) } })
 }
 
 beforeEach(async () => {
@@ -91,6 +92,14 @@ describe('the proxy in the app', () => {
     await expect.poll(() => adapter.ca).not.toBeNull()
     expect(events).toEqual(['apply, proxy up', 'remove, proxy up', 'apply, proxy up'])
 
+    expect(core.leavingWarning).toBeNull()
+    await fetch(`http://127.0.0.1:${ports[1]}/`, { headers: { host: 'elsewhere' } }).catch(() => {}) // Codex used its port
+    expect(await core.proxyAction('restart')).toMatchObject({ ok: true })
+    expect(core.leavingWarning).toMatch(/Codex.*login/) // remembered, though nothing is connected
+    agree = false
+    expect(await core.proxyAction('stop')).toMatchObject({ ok: false })
+    expect(adapter.ca).not.toBeNull()
+    agree = true
     await core.proxyAction('stop')
     expect(adapter.ca).toBeNull()
     expect(core.store.settings.proxyOn).toBe(false)

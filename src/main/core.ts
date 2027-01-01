@@ -240,9 +240,12 @@ export class Core extends EventEmitter {
     }
   }
 
-  /** Connections agents hold to the proxy, which quitting the app would cut. */
-  get openConnections(): number {
-    return this.proxy.connections
+  /** What the user should know before the proxy goes, or null when no agent session can be using it. */
+  get leavingWarning(): string | null {
+    const { connections, codexUsed } = this.proxy
+    if (!connections && !codexUsed) return null
+    return 'Agent sessions open now keep using the proxy\'s address and fail until it runs again; new ones go straight to the provider.'
+      + (codexUsed ? ` Close open Codex sessions first: they would send their login, unencrypted, to any program that takes port ${this.store.settings.codexPort} meanwhile.` : '')
   }
 
   private async apiClientList(): Promise<ClientInfo[]> {
@@ -374,9 +377,11 @@ export class Core extends EventEmitter {
     }
   }
 
-  /** Returns an error message or null. */
+  /** Returns an error message, '' when the user cancelled, or null. */
   private async runProxyAction(action: ProxyAction): Promise<string | null> {
     const { store, proxy, clients } = this
+    const warning = action === 'stop' && proxy.running ? this.leavingWarning : null
+    if (warning && !(await this.ui.confirm('Stop the proxy?', warning, 'Stop'))) return ''
     // A restart too: while the ports are free another process could take them and read what Codex sends.
     const stuck = proxy.running ? await this.takeClientsOff() : null
     if (stuck) return stuck
