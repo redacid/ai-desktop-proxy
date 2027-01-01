@@ -122,6 +122,29 @@ describe('log of the agents\' requests', () => {
     expect(p.agents.log.list()).toEqual([])
   })
 
+  it('takes no harm from odd encodings, packed gigabytes or huge names', async () => {
+    const name = 'n'.repeat(100_000)
+    const calls = Array.from({ length: 300 }, () => ({ type: 'response.output_item.done', item: { type: 'function_call', name } }))
+    const p = await start(createServer((req, res) => void req.resume().on('end', () => res.writeHead(200, { 'content-type': 'text/event-stream' }).end(sse(calls)))))
+    const post = (encoding: string, body: Buffer): Promise<number> => new Promise((resolve, reject) => {
+      request({ host: '127.0.0.1', port: p.port, path: '/v1/responses', method: 'POST', headers: { ...headers, 'content-encoding': encoding } },
+        (res) => { res.resume().on('end', () => resolve(res.statusCode!)) }).on('error', reject).end(body)
+    })
+    for (const encoding of ['constructor', '__proto__', 'toString']) expect(await post(encoding, Buffer.from('{}'))).toBe(200)
+    expect(p.agents.log.list()[0].request).toBe('(tostring body, not readable here)')
+
+    expect(await post('identity', Buffer.from(JSON.stringify({ model: name, previous_response_id: name })))).toBe(200)
+    await expect.poll(() => p.agents.log.list()[0].ms).not.toBeNull()
+    const { request: _q, response: _r, ...rest } = p.agents.log.list()[0]
+    expect(rest).toMatchObject({ model: 'n'.repeat(200), continues: 'n'.repeat(200) })
+    expect(JSON.stringify(rest).length).toBeLessThan(60_000)
+
+    expect(await post('gzip', gzipSync(Buffer.alloc(100 * 1024 * 1024)))).toBe(200)
+    await expect.poll(() => p.agents.log.list()[0].requestChars).toBeGreaterThan(50 * 1024 * 1024)
+    await new Promise((r) => setTimeout(r, 200))
+    expect(p.agents.log.list()[0].requestChars).toBeLessThanOrEqual(64 * 1024 * 1024)
+  })
+
   it('makes an entry of each request on a WebSocket, also when turned on later', async () => {
     const upstream = createServer()
     let offered: string | undefined

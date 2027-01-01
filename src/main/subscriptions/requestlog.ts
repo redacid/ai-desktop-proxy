@@ -28,6 +28,14 @@ export function clip(kept: string, more: string): string {
   return kept.length >= MAX_BODY_CHARS ? kept : (kept + more).slice(0, MAX_BODY_CHARS)
 }
 
+/** A name or id from a body, cut so that an entry stays small. */
+export const label = (v: unknown): string | null => (typeof v === 'string' && v ? v.slice(0, 200) : null)
+
+/** Notes a function the answer called; a list beyond any real answer is cut. */
+export function noteCall(entry: ApiRequestEntry, name: string): void {
+  if (entry.toolCalls.length < 200) entry.toolCalls.push(name.slice(0, 200))
+}
+
 export class RequestLog {
   private on = false
   private entries: ApiRequestEntry[] = []

@@ -1,6 +1,6 @@
 import { StringDecoder } from 'node:string_decoder'
 import type { ApiRequestEntry } from '@shared/ipc'
-import { MAX_BODY_CHARS } from './requestlog'
+import { label, MAX_BODY_CHARS, noteCall } from './requestlog'
 
 interface Message {
   id?: unknown
@@ -25,8 +25,8 @@ export function recordAnthropic(entry: ApiRequestEntry, json: string): void {
   if (!event || typeof event !== 'object') return
   const message = event.type === 'message_start' ? event.message : event
   if (!message) return
-  if (typeof message.model === 'string') entry.ranModel = message.model
-  if (typeof message.id === 'string') entry.answerId = message.id
+  entry.ranModel = label(message.model) ?? entry.ranModel
+  entry.answerId = label(message.id) ?? entry.answerId
   if (entry.path === '/v1/messages/count_tokens' && typeof event.input_tokens === 'number') entry.inputTokens = event.input_tokens
   const usage = message.usage
   if (typeof usage?.input_tokens === 'number') {
@@ -36,10 +36,10 @@ export function recordAnthropic(entry: ApiRequestEntry, json: string): void {
   }
   if (typeof usage?.output_tokens === 'number') entry.outputTokens = usage.output_tokens
   const stop = event.delta?.stop_reason ?? message.stop_reason
-  if (typeof stop === 'string') entry.finish = stop
+  entry.finish = label(stop) ?? entry.finish
   const blocks = Array.isArray(message.content) ? message.content : [event.content_block]
   for (const block of blocks) {
-    if (block?.type === 'tool_use' && typeof block.name === 'string') entry.toolCalls.push(block.name)
+    if (block?.type === 'tool_use' && typeof block.name === 'string') noteCall(entry, block.name)
   }
 }
 

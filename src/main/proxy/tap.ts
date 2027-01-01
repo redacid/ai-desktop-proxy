@@ -3,7 +3,7 @@ import type { Transform } from 'node:stream'
 import * as zlib from 'node:zlib'
 import type { ApiRequestEntry } from '@shared/ipc'
 import { logObserver, recordAnthropic } from '../subscriptions/anthropic-log'
-import { clip, RequestLog } from '../subscriptions/requestlog'
+import { clip, label, noteCall, RequestLog } from '../subscriptions/requestlog'
 import type { Listener } from './route'
 
 /**
@@ -15,16 +15,16 @@ import type { Listener } from './route'
 const MODEL_PATHS: Record<Listener, RegExp> = { claude: /^\/v1\/messages$/, codex: /^\/v1\/responses(\/compact)?$/ }
 /** The largest request body, event or WebSocket message that is read for its details. */
 const MAX_PARSED = 16 * 1024 * 1024
-
-const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
+/** A compressed body is unpacked up to here: a small one can hold gigabytes. */
+const MAX_UNPACKED = 64 * 1024 * 1024
 
 /** What a request asks for. Agents send only what is new, naming the answer they go on from. */
 function readRequest(entry: ApiRequestEntry, body: any): void {
   if (!body || typeof body !== 'object') return
-  entry.model = str(body.model)
+  entry.model = label(body.model)
   entry.stream = body.stream === true || entry.method === 'WS'
   entry.tools = Array.isArray(body.tools) ? body.tools.length : 0
-  entry.continues = str(body.thread?.previous_message_id) ?? str(body.previous_response_id)
+  entry.continues = label(body.thread?.previous_message_id) ?? label(body.previous_response_id)
 }
 
 /** One event (or a whole JSON answer) of the Responses API. */
@@ -33,7 +33,7 @@ export function recordResponses(entry: ApiRequestEntry, json: string): void {
   try { event = JSON.parse(json) } catch { return }
   if (!event || typeof event !== 'object') return
   const item = event.type === 'response.output_item.done' ? event.item : null
-  if (typeof item?.type === 'string' && item.type.endsWith('_call')) entry.toolCalls.push(str(item.name) ?? item.type.slice(0, -5))
+  if (typeof item?.type === 'string' && item.type.endsWith('_call')) noteCall(entry, label(item.name) ?? item.type.slice(0, -5))
   if (event.type === 'error') {
     entry.finish = 'failed'
     const status = event.status ?? event.status_code
@@ -41,19 +41,20 @@ export function recordResponses(entry: ApiRequestEntry, json: string): void {
   }
   const response = event.response ?? (event.object?.startsWith?.('response') ? event : null)
   if (!response) return
-  entry.answerId = str(response.id) ?? entry.answerId
-  entry.ranModel = str(response.model) ?? entry.ranModel
+  entry.answerId = label(response.id) ?? entry.answerId
+  entry.ranModel = label(response.model) ?? entry.ranModel
   if (typeof response.usage?.input_tokens === 'number') entry.inputTokens = response.usage.input_tokens
   if (typeof response.usage?.output_tokens === 'number') entry.outputTokens = response.usage.output_tokens
   const end = /^response\.(completed|incomplete|failed)$/.exec(event.type ?? '')
   if (end) entry.finish = end[1]
 }
 
-const DECODERS: Record<string, (() => Transform) | undefined> = {
-  gzip: zlib.createGunzip, 'x-gzip': zlib.createGunzip, deflate: zlib.createInflate, br: zlib.createBrotliDecompress,
+/** A Map, as the name comes from a header and must not find `constructor` and the like. */
+const DECODERS = new Map<string, (() => Transform) | undefined>([
+  ['gzip', zlib.createGunzip], ['x-gzip', zlib.createGunzip], ['deflate', zlib.createInflate], ['br', zlib.createBrotliDecompress],
   // Node 22.15 and later
-  zstd: (zlib as { createZstdDecompress?: () => Transform }).createZstdDecompress
-}
+  ['zstd', (zlib as { createZstdDecompress?: () => Transform }).createZstdDecompress]
+])
 
 interface Sink { write(chunk: Buffer): void; end(): void }
 
@@ -61,20 +62,26 @@ interface Sink { write(chunk: Buffer): void; end(): void }
 function decoded(encoding: string | undefined, sink: Sink, unreadable: (encoding: string) => void): Sink {
   const name = (encoding ?? 'identity').trim().toLowerCase()
   if (name === 'identity' || !name) return sink
-  const make = DECODERS[name]
+  const make = DECODERS.get(name)
   if (!make) {
-    unreadable(name)
+    unreadable(name.slice(0, 40))
     return { write: () => {}, end: () => {} }
   }
   const stream = make()
-  stream.on('data', (d: Buffer) => guard(() => sink.write(d)))
+  let unpacked = 0
+  stream.on('data', (d: Buffer) => {
+    unpacked += d.length
+    if (unpacked > MAX_UNPACKED) stream.destroy()
+    else guard(() => sink.write(d))
+  })
   stream.on('end', () => guard(() => sink.end()))
   stream.on('error', () => {}) // cut off or not what it said: what was read so far stays
-  return { write: (d) => void stream.write(d), end: () => void stream.end() }
+  return { write: (d) => { if (!stream.destroyed) stream.write(d) }, end: () => { if (!stream.destroyed) stream.end() } }
 }
 
-function guard(run: () => void): void {
-  try { run() } catch { /* the log must never fail a request */ }
+/** The log must never fail a request. */
+function guard<T>(run: () => T): T | null {
+  try { return run() } catch { return null }
 }
 
 const finished = (entry: ApiRequestEntry): void => void (entry.ms ??= Date.now() - Date.parse(entry.at))
@@ -105,8 +112,8 @@ export class HttpTap {
   }
 
   route(via: 'headroom' | 'direct'): void { this.entry.via = via }
-  request = (chunk: Buffer): void => guard(() => this.body.write(chunk))
-  requestEnd = (): void => guard(() => this.body.end())
+  request = (chunk: Buffer): void => { guard(() => this.body.write(chunk)) }
+  requestEnd = (): void => { guard(() => this.body.end()) }
 
   answer(status: number, headers: IncomingMessage['headers']): void {
     guard(() => {
@@ -126,7 +133,7 @@ export class HttpTap {
       }, (encoding) => { entry.response = `(${encoding} body, not readable here)` })
     })
   }
-  response = (chunk: Buffer): void => guard(() => this.answerBody?.write(chunk))
+  response = (chunk: Buffer): void => { guard(() => this.answerBody?.write(chunk)) }
 
   /** An answer of the proxy's own. */
   failed(status: number, text: string): void {
@@ -228,8 +235,8 @@ export class SocketTap {
   }
 
   route(via: 'headroom' | 'direct'): void { this.via = via }
-  client = (chunk: Buffer): void => guard(() => this.fromClient.write(chunk))
-  provider = (chunk: Buffer): void => guard(() => this.fromProvider.write(chunk))
+  client = (chunk: Buffer): void => { guard(() => this.fromClient.write(chunk)) }
+  provider = (chunk: Buffer): void => { guard(() => this.fromProvider.write(chunk)) }
 
   /** The provider did not accept the WebSocket, e.g. for an expired login or a limit. */
   refused(status: number): void {
@@ -283,15 +290,19 @@ export class AgentLog {
   readonly log = new RequestLog()
 
   http(listener: Listener, req: IncomingMessage): HttpTap | null {
-    const path = (req.url ?? '').split('?')[0]
-    if (req.method !== 'POST' || !MODEL_PATHS[listener].test(path)) return null
-    const entry = this.log.begin('POST', path, req.headers['user-agent'] ?? null, listener)
-    return entry && new HttpTap(entry, listener, req)
+    return guard(() => {
+      const path = (req.url ?? '').split('?')[0]
+      if (req.method !== 'POST' || !MODEL_PATHS[listener].test(path)) return null
+      const entry = this.log.begin('POST', path, req.headers['user-agent'] ?? null, listener)
+      return entry && new HttpTap(entry, listener, req)
+    })
   }
 
   /** Follows every Codex socket, as the log may be turned on while it is open. */
   socket(listener: Listener, req: IncomingMessage): SocketTap | null {
-    const path = (req.url ?? '').split('?')[0]
-    return listener === 'codex' && MODEL_PATHS.codex.test(path) ? new SocketTap(this.log, path, req.headers['user-agent'] ?? null) : null
+    return guard(() => {
+      const path = (req.url ?? '').split('?')[0]
+      return listener === 'codex' && MODEL_PATHS.codex.test(path) ? new SocketTap(this.log, path, req.headers['user-agent'] ?? null) : null
+    })
   }
 }
