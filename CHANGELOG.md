@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 — 2027-01-01
+
+Changes since 0.2.30.
+
+- Add a proxy built into the app as a choice (#32) (2aa1060)
+
 ## 0.2.30 — 2026-12-27
 
 Changes since 0.2.29.
